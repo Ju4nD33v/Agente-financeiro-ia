@@ -2,6 +2,10 @@ import re
 
 from typing import Literal
 
+from uuid import UUID
+from datetime import datetime
+from pydantic import ConfigDict
+
 from pydantic import (
     BaseModel,
     EmailStr,
@@ -158,3 +162,130 @@ class TokenOut(BaseModel):
     token_type: str = "bearer"
 
     expires_in: int
+
+from uuid import UUID
+from datetime import datetime
+from pydantic import ConfigDict
+
+
+class CompanyCreateIn(BaseModel):
+
+    tenant_id: UUID
+
+    legal_name: str = Field(
+        min_length=2,
+        max_length=200
+    )
+
+    trade_name: str | None = Field(
+        default=None,
+        max_length=200
+    )
+
+    cnpj: str
+
+    @field_validator("legal_name")
+    @classmethod
+    def normalize_legal_name(cls, value):
+        return value.strip()
+
+    @field_validator("trade_name")
+    @classmethod
+    def normalize_trade_name(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @field_validator("cnpj")
+    @classmethod
+    def normalize_company_cnpj(cls, value):
+
+        value = re.sub(r"[./\-\s]", "", value).upper()
+
+        if not validate_cnpj(value):
+            raise ValueError("CNPJ inválido.")
+
+        return value
+
+
+class CompanyUpdateIn(BaseModel):
+
+    legal_name: str | None = Field(
+        default=None,
+        min_length=2,
+        max_length=200
+    )
+
+    trade_name: str | None = Field(
+        default=None,
+        max_length=200
+    )
+
+    cnpj: str | None = None
+
+    @field_validator("legal_name")
+    @classmethod
+    def normalize_update_legal_name(cls, value):
+        if value is None:
+            return None
+        return value.strip()
+
+    @field_validator("trade_name")
+    @classmethod
+    def normalize_update_trade_name(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @field_validator("cnpj")
+    @classmethod
+    def normalize_update_cnpj(cls, value):
+
+        if value is None:
+            return None
+
+        value = re.sub(r"[./\-\s]", "", value).upper()
+
+        if not validate_cnpj(value):
+            raise ValueError("CNPJ inválido.")
+
+        return value
+
+    @model_validator(mode="after")
+    def validate_update(self):
+
+        if not self.model_fields_set:
+            raise ValueError(
+                "Informe pelo menos um campo para atualizar."
+            )
+
+        if (
+            "legal_name" in self.model_fields_set
+            and not self.legal_name
+        ):
+            raise ValueError(
+                "A razao social nao pode ficar vazia."
+            )
+
+        if (
+            "cnpj" in self.model_fields_set
+            and not self.cnpj
+        ):
+            raise ValueError(
+                "O CNPJ nao pode ficar vazio."
+            )
+
+        return self
+
+
+class CompanyOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    tenant_id: UUID
+    legal_name: str
+    trade_name: str | None
+    cnpj: str
+    is_active: bool
+    created_at: datetime

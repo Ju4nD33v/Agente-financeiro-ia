@@ -205,7 +205,7 @@ class Document(Base):
     __tablename__ = "documents"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    company_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    company_id = Column(UUID(as_uuid=True),ForeignKey("companies.id",name="fk_documents_company_id_companies",ondelete="CASCADE"),nullable=False,index=True)
     original_name = Column(String(255), nullable=False)
     extension = Column(String(10), nullable=False)
     mime_type = Column(String(100), nullable=False)

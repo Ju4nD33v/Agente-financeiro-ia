@@ -3,6 +3,9 @@ import uuid
 from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from urllib.parse import quote
+from fastapi.responses import Response
+
 from app.database import get_db
 from app.security import get_current_user
 
@@ -145,3 +148,122 @@ async def upload_document(
         "created_at": document.created_at,
     }
 
+@router.get("/")
+def list_documents(
+    x_company_id: uuid.UUID = Header(..., alias="X-Company-Id"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Verifica se o usuário tem acesso à empresa.
+    company = (
+        db.query(Company)
+        .join(Membership, Membership.tenant_id == Company.tenant_id)
+        .join(Tenant, Tenant.id == Company.tenant_id)
+        .filter(
+            Company.id == x_company_id,
+            Membership.user_id == current_user.id,
+            Company.is_active.is_(True),
+            Tenant.is_active.is_(True),
+        )
+        .first()
+    )
+
+    if company is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Empresa nao encontrada ou sem acesso.",
+        )
+
+    # Busca somente documentos da empresa autorizada.
+    documents = (
+        db.query(Document)
+        .filter(Document.company_id == x_company_id)
+        .order_by(Document.created_at.desc())
+        .all()
+    )
+
+    return [
+        {
+            "id": str(document.id),
+            "company_id": str(document.company_id),
+            "original_name": document.original_name,
+            "extension": document.extension,
+            "mime_type": document.mime_type,
+            "size_bytes": document.size_bytes,
+            "status": document.status.value,
+            "created_at": document.created_at,
+        }
+        for document in documents
+    ]
+
+
+@router.get("/{document_id}/download")
+def download_document(
+    document_id: uuid.UUID,
+    x_company_id: uuid.UUID = Header(..., alias="X-Company-Id"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Verifica se o usuário possui acesso à empresa.
+    company = (
+        db.query(Company)
+        .join(Membership, Membership.tenant_id == Company.tenant_id)
+        .join(Tenant, Tenant.id == Company.tenant_id)
+        .filter(
+            Company.id == x_company_id,
+            Membership.user_id == current_user.id,
+            Company.is_active.is_(True),
+            Tenant.is_active.is_(True),
+        )
+        .first()
+    )
+
+    if company is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Empresa não encontrada ou sem acesso.",
+        )
+
+    # Busca o documento exclusivamente dentro da empresa autorizada.
+    document = (
+        db.query(Document)
+        .filter(
+            Document.id == document_id,
+            Document.company_id == x_company_id,
+        )
+        .first()
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Documento não encontrado.",
+        )
+
+    # Recupera o arquivo original do armazenamento privado.
+    try:
+        content = storage.read(document.storage_path)
+
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Arquivo não encontrado no armazenamento.",
+        )
+
+    except ValueError:
+        raise HTTPException(
+            status_code=500,
+            detail="Caminho de armazenamento inválido.",
+        )
+
+    # Prepara o nome original para o download.
+    filename = quote(document.original_name, safe="")
+
+    return Response(
+        content=content,
+        media_type=document.mime_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
