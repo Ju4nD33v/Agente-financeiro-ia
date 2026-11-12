@@ -1,0 +1,201 @@
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    status
+)
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.models import (
+    Tenant,
+    User,
+    Membership,
+    Company
+)
+
+from app.schemas import (
+    TenantRegistrationIn,
+    RegistrationOut,
+    LoginIn,
+    TokenOut
+)
+
+from app.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    get_current_user,
+    ACCESS_TOKEN_EXPIRE_MINUTES
+)
+
+
+router = APIRouter(
+    prefix="/auth",
+    tags=["Autenticacao"]
+)
+
+
+@router.post(
+    "/register",
+    response_model=RegistrationOut,
+    status_code=status.HTTP_201_CREATED
+)
+def register_tenant(
+    data: TenantRegistrationIn,
+    db: Session = Depends(get_db)
+):
+
+    email = str(data.email).lower()
+
+
+    existing_user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if existing_user:
+        raise HTTPException(
+            status_code=409,
+            detail="Este email ja esta cadastrado."
+        )
+
+    tenant = Tenant(
+        name=data.tenant_name.strip(),
+        tenant_type=data.tenant_type
+    )
+
+    user = User(
+        full_name=data.full_name.strip(),
+        email=email,
+        hashed_password=hash_password(data.password)
+    )
+
+    try:
+
+        #nco
+        db.add(tenant)
+        db.add(user)
+
+        db.flush()
+
+        membership = Membership(
+            tenant_id=tenant.id,
+            user_id=user.id,
+            role="owner"
+        )
+
+        db.add(membership)
+
+        company_data = None
+
+        if data.tenant_type == "direct_company":
+
+            company = Company(
+                tenant_id=tenant.id,
+                legal_name=data.company_legal_name.strip(),
+                cnpj=data.company_cnpj
+            )
+
+            db.add(company)
+
+            company_data = {
+                "id": str(company.id),
+                "legal_name": company.legal_name,
+                "cnpj": company.cnpj
+            }
+
+
+        db.commit()
+
+
+        db.refresh(user)
+        db.refresh(tenant)
+
+    except IntegrityError:
+
+        db.rollback()
+
+        raise HTTPException(
+            status_code=409,
+            detail="Email ou CNPJ ja cadastrado nesta organizacao."
+        )
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    return {
+        "user": {
+            "id": str(user.id),
+            "full_name": user.full_name,
+            "email": user.email
+        },
+        "tenant": {
+            "id": str(tenant.id),
+            "name": tenant.name,
+            "tenant_type": tenant.tenant_type
+        },
+        "company": company_data
+    }
+
+
+@router.post(
+    "/login",
+    response_model=TokenOut
+)
+def login(
+    data: LoginIn,
+    db: Session = Depends(get_db)
+):
+
+
+    user = db.scalar(
+        select(User).where(User.email == str(data.email).lower())
+    )
+
+
+    if user is None or not verify_password(
+        data.password,
+        user.hashed_password
+    ):
+
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Email ou senha incorretos.",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    if not user.is_active:
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Esta conta esta desativada."
+        )
+
+    access_token = create_access_token(user.id)
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    }
+
+
+
+@router.get("/me")
+def read_current_user(
+    current_user: User = Depends(get_current_user)
+):
+
+    return {
+        "id": str(current_user.id),
+        "full_name": current_user.full_name,
+        "email": current_user.email,
+        "is_active": current_user.is_active
+    }

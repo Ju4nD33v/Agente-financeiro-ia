@@ -1,14 +1,24 @@
 from fastapi import FastAPI
 
+from app.routes import documents
+from app.routes.auth import router as auth_router
+
+
 app = FastAPI(
-    title="Agente de Conciliacao de IA",
+    title="Agente de Conciliacao Bancaria IA",
     description="API para automacao de conciliacao bancaria",
-    version="0.1.0"
+    version="0.1.0",
 )
+
+app.include_router(documents.router)
+
+app.include_router(auth_router)
+
 
 @app.get("/health")
 def verificar_sistema():
+
     return {
         "status": "ok",
-        "mensagem": "API funcionando corretamente"
+        "mensagem": "API funcionando corretamente",
     }

@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 *.pyc
 uploads/
+*.py[cod]
+private_storage/

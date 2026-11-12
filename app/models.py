@@ -1,0 +1,227 @@
+import uuid
+from enum import Enum as PyEnum
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    func
+)
+
+from sqlalchemy.dialects.postgresql import UUID
+
+from app.database import Base
+
+
+
+class Tenant(Base):
+
+    __tablename__ = "tenants"
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    name = Column(
+        String(150),
+        nullable=False
+    )
+
+    tenant_type = Column(
+        String(30),
+        nullable=False
+    )
+
+    is_active = Column(
+        Boolean,
+        nullable=False,
+        default=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+
+
+class User(Base):
+
+    __tablename__ = "users"
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    full_name = Column(
+        String(150),
+        nullable=False
+    )
+
+    email = Column(
+        String(255),
+        nullable=False,
+        unique=True,
+        index=True
+    )
+
+    hashed_password = Column(
+        String(255),
+        nullable=False
+    )
+
+    is_active = Column(
+        Boolean,
+        nullable=False,
+        default=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+
+
+class Membership(Base):
+
+    __tablename__ = "memberships"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "user_id",
+            name="uq_membership_tenant_user"
+        ),
+    )
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    tenant_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    role = Column(
+        String(30),
+        nullable=False
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+
+
+class Company(Base):
+
+    __tablename__ = "companies"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "cnpj",
+            name="uq_company_tenant_cnpj"
+        ),
+    )
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    tenant_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    legal_name = Column(
+        String(200),
+        nullable=False
+    )
+
+    trade_name = Column(
+        String(200),
+        nullable=True
+    )
+
+    cnpj = Column(
+        String(14),
+        nullable=False
+    )
+
+    is_active = Column(
+        Boolean,
+        nullable=False,
+        default=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+
+class DocumentStatus(str, PyEnum):
+    received = "received"
+    processing = "processing"
+    extracted = "extracted"
+    review_required = "review_required"
+    error = "error"
+
+
+class Document(Base):
+    __tablename__ = "documents"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    original_name = Column(String(255), nullable=False)
+    extension = Column(String(10), nullable=False)
+    mime_type = Column(String(100), nullable=False)
+    size_bytes = Column(BigInteger, nullable=False)
+    file_hash = Column(String(64), nullable=False)
+    storage_path = Column(String(500), nullable=False)
+    status = Column(
+        Enum(DocumentStatus, name="document_status"),
+        nullable=False,
+        default=DocumentStatus.received,
+    )
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_documents_company_hash", "company_id", "file_hash"),
+    )
