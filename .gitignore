@@ -6,3 +6,10 @@ __pycache__/
 uploads/
 *.py[cod]
 private_storage/
+
+cat >> .gitignore <<'EOF'
+
+# CSVs utilizados nos testes manuais de conciliacao
+teste_*_banco.csv
+teste_*_contabil.csv
+EOF

@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 
+from app.routes.reconciliations import router as reconciliations_router
+
 from app.routes import documents
 
 from app.routes.auth import router as auth_router
@@ -20,6 +22,8 @@ app.include_router(documents.router)
 app.include_router(auth_router)
 
 app.include_router(companies_router)
+
+app.include_router(reconciliations_router)
 
 app.include_router(transactions_router)
 

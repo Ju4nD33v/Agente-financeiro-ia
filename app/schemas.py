@@ -303,3 +303,36 @@ class TransactionOut(BaseModel):
     amount: Decimal
     row_number: int
     created_at: datetime
+
+class ReconciliationCreateIn(BaseModel):
+
+    bank_document_id: UUID
+
+    accounting_document_id: UUID
+
+
+class ReconciliationMatchOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    status: str
+    confidence: Decimal | None
+    rule: str | None
+    explanation: str | None
+
+
+class ReconciliationOut(BaseModel):
+
+    id: UUID
+    company_id: UUID
+    status: str
+
+    total_bank_transactions: int
+    total_accounting_transactions: int
+
+    exact_matches: int
+    probable_matches: int
+    divergent_matches: int
+    unmatched_transactions: int
+    duplicate_matches: int

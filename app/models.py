@@ -203,6 +203,24 @@ class DocumentStatus(str, PyEnum):
     review_required = "review_required"
     error = "error"
 
+class DocumentSource(str, PyEnum):
+    bank = "bank"
+    accounting = "accounting"
+
+
+class ReconciliationStatus(str, PyEnum):
+    pending = "pending"
+    processing = "processing"
+    completed = "completed"
+    failed = "failed"
+
+
+class MatchStatus(str, PyEnum):
+    exact = "exact"
+    probable = "probable"
+    divergent = "divergent"
+    unmatched = "unmatched"
+    duplicate = "duplicate"
 
 class Document(Base):
     __tablename__ = "documents"
@@ -211,6 +229,7 @@ class Document(Base):
     company_id = Column(UUID(as_uuid=True),ForeignKey("companies.id",name="fk_documents_company_id_companies",ondelete="CASCADE"),nullable=False,index=True)
     original_name = Column(String(255), nullable=False)
     extension = Column(String(10), nullable=False)
+    source = Column(Enum(DocumentSource, name="document_source"),nullable=True)
     mime_type = Column(String(100), nullable=False)
     size_bytes = Column(BigInteger, nullable=False)
     file_hash = Column(String(64), nullable=False)
@@ -284,5 +303,155 @@ class Transaction(Base):
             "ix_transactions_document_date",
             "document_id",
             "transaction_date"
+        ),
+    )
+
+class Reconciliation(Base):
+
+    __tablename__ = "reconciliations"
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    company_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    created_by = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True
+    )
+
+    status = Column(
+        Enum(ReconciliationStatus, name="reconciliation_status"),
+        nullable=False,
+        default=ReconciliationStatus.pending
+    )
+
+    started_at = Column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    finished_at = Column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_reconciliations_company_created",
+            "company_id",
+            "created_at"
+        ),
+    )
+
+
+class ReconciliationMatch(Base):
+
+    __tablename__ = "reconciliation_matches"
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    reconciliation_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("reconciliations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    status = Column(
+        Enum(MatchStatus, name="match_status"),
+        nullable=False
+    )
+
+    confidence = Column(
+        Numeric(5, 2),
+        nullable=True
+    )
+
+    rule = Column(
+        String(100),
+        nullable=True
+    )
+
+    explanation = Column(
+        String(1000),
+        nullable=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_reconciliation_matches_status",
+            "reconciliation_id",
+            "status"
+        ),
+    )
+
+
+class ReconciliationMatchItem(Base):
+
+    __tablename__ = "reconciliation_match_items"
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    reconciliation_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("reconciliations.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    match_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("reconciliation_matches.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    transaction_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "reconciliation_id",
+            "transaction_id",
+            name="uq_reconciliation_transaction"
+        ),
+        Index(
+            "ix_reconciliation_match_items_match",
+            "match_id"
         ),
     )

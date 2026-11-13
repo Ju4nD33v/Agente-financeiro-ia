@@ -1,6 +1,14 @@
 import hashlib
 import uuid
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    UploadFile
+)
 from sqlalchemy.orm import Session
 
 from urllib.parse import quote
@@ -12,6 +20,7 @@ from app.security import get_current_user
 from app.models import (
     Document,
     DocumentStatus,
+    DocumentSource,
     Company,
     Membership,
     Tenant,
@@ -92,6 +101,7 @@ async def _read_bounded(file: UploadFile, max_bytes: int) -> bytes:
 @router.post("/upload", status_code=201)
 async def upload_document(
     file: UploadFile = File(...),
+    source: DocumentSource = Form(...),
     company_id: uuid.UUID = Depends(get_current_company_id),
     db: Session = Depends(get_db),
 ):
@@ -118,15 +128,16 @@ async def upload_document(
     storage.save(storage_key, content)
 
     document = Document(
-        id=doc_id,
-        company_id=company_id,
-        original_name=(file.filename or "documento")[:255],
-        extension=ext,
-        mime_type=mime_type,
-        size_bytes=len(content),
-        file_hash=file_hash,
-        storage_path=storage_key,
-        status=DocumentStatus.received,
+    id=doc_id,
+    company_id=company_id,
+    original_name=(file.filename or "documento")[:255],
+    extension=ext,
+    source=source,
+    mime_type=mime_type,
+    size_bytes=len(content),
+    file_hash=file_hash,
+    storage_path=storage_key,
+    status=DocumentStatus.received,
     )
 
     try:
@@ -140,6 +151,7 @@ async def upload_document(
 
     return {
         "id": str(document.id),
+        "source": document.source.value,
         "company_id": str(document.company_id),
         "original_name": document.original_name,
         "mime_type": document.mime_type,
@@ -189,6 +201,7 @@ def list_documents(
             "company_id": str(document.company_id),
             "original_name": document.original_name,
             "extension": document.extension,
+            "source": document.source.value if document.source else None,
             "mime_type": document.mime_type,
             "size_bytes": document.size_bytes,
             "status": document.status.value,
