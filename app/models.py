@@ -5,10 +5,13 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
     Index,
+    Integer,
+    Numeric,
     String,
     UniqueConstraint,
     func
@@ -224,4 +227,62 @@ class Document(Base):
 
     __table_args__ = (
         Index("ix_documents_company_hash", "company_id", "file_hash"),
+    )
+
+class Transaction(Base):
+
+    __tablename__ = "transactions"
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    document_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "documents.id",
+            ondelete="CASCADE"
+        ),
+        nullable=False
+    )
+
+    transaction_date = Column(
+        Date,
+        nullable=False
+    )
+
+    description = Column(
+        String(500),
+        nullable=False
+    )
+
+    amount = Column(
+        Numeric(15, 2),
+        nullable=False
+    )
+
+    row_number = Column(
+        Integer,
+        nullable=False
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id",
+            "row_number",
+            name="uq_transactions_document_row"
+        ),
+        Index(
+            "ix_transactions_document_date",
+            "document_id",
+            "transaction_date"
+        ),
     )

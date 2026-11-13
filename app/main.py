@@ -6,6 +6,7 @@ from app.routes.auth import router as auth_router
 
 from app.routes.companies import router as companies_router
 
+from app.routes.transactions import router as transactions_router
 
 app = FastAPI(
     title="Agente de Conciliacao Bancaria IA",
@@ -19,6 +20,8 @@ app.include_router(documents.router)
 app.include_router(auth_router)
 
 app.include_router(companies_router)
+
+app.include_router(transactions_router)
 
 
 @app.get("/health")

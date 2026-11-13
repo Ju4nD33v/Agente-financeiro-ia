@@ -3,7 +3,8 @@ import re
 from typing import Literal
 
 from uuid import UUID
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from pydantic import ConfigDict
 
 from pydantic import (
@@ -288,4 +289,17 @@ class CompanyOut(BaseModel):
     trade_name: str | None
     cnpj: str
     is_active: bool
+    created_at: datetime
+
+
+class TransactionOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    document_id: UUID
+    transaction_date: date
+    description: str
+    amount: Decimal
+    row_number: int
     created_at: datetime

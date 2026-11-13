@@ -15,9 +15,10 @@ from app.models import (
     Company,
     Membership,
     Tenant,
-    User
+    User,
+    Transaction
 )
-
+from app.services.transaction_parser import parse_csv_transactions
 from app.storage import LocalStorage
 from app.validators import MAX_FILE_SIZE_BYTES, validate_and_identify_file
 
@@ -267,3 +268,112 @@ def download_document(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+@router.post("/{document_id}/process")
+def process_document(
+    document_id: uuid.UUID,
+    company_id: uuid.UUID = Depends(get_current_company_id),
+    db: Session = Depends(get_db),
+):
+    # Busca o documento somente dentro da empresa autorizada.
+    document = (
+        db.query(Document)
+        .filter(
+            Document.id == document_id,
+            Document.company_id == company_id,
+        )
+        .first()
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Documento não encontrado.",
+        )
+
+    # Impede o processamento de documentos já extraídos.
+    if document.status == DocumentStatus.extracted:
+        raise HTTPException(
+            status_code=409,
+            detail="Este documento já foi processado.",
+        )
+
+    # Nesta primeira versão, somente CSV é processado.
+    if document.extension.lower() != ".csv":
+        raise HTTPException(
+            status_code=415,
+            detail="O processamento está disponível somente para arquivos CSV.",
+        )
+
+    # Recupera o arquivo original.
+    try:
+        content = storage.read(document.storage_path)
+
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Arquivo não encontrado no armazenamento.",
+        )
+
+    except ValueError:
+        raise HTTPException(
+            status_code=500,
+            detail="Caminho de armazenamento inválido.",
+        )
+
+    # Interpreta e valida as transações.
+    try:
+        parsed_transactions = parse_csv_transactions(content)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        )
+
+    # Impede duplicação caso já existam transações vinculadas.
+    existing_transactions = (
+        db.query(Transaction)
+        .filter(Transaction.document_id == document.id)
+        .first()
+    )
+
+    if existing_transactions:
+        raise HTTPException(
+            status_code=409,
+            detail="Já existem transações vinculadas a este documento.",
+        )
+
+    # Converte os dados interpretados em registros do banco.
+    transactions = [
+        Transaction(
+            document_id=document.id,
+            transaction_date=item.transaction_date,
+            description=item.description,
+            amount=item.amount,
+            row_number=item.row_number,
+        )
+        for item in parsed_transactions
+    ]
+
+    try:
+        db.add_all(transactions)
+
+        document.status = DocumentStatus.extracted
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Erro ao salvar as transações no banco de dados.",
+        )
+
+    return {
+        "message": "Documento processado com sucesso.",
+        "document_id": str(document.id),
+        "status": document.status.value,
+        "transactions_imported": len(transactions),
+    }
