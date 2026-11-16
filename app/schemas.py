@@ -322,6 +322,19 @@ class ReconciliationMatchOut(BaseModel):
     explanation: str | None
 
 
+class ReconciliationMatchReviewOut(BaseModel):
+
+    id: UUID
+    status: str
+    confidence: Decimal | None
+    rule: str | None
+    explanation: str | None
+
+    bank_transactions: list[TransactionOut]
+    accounting_transactions: list[TransactionOut]
+
+
+
 class ReconciliationOut(BaseModel):
 
     id: UUID

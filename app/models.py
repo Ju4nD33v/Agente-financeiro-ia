@@ -222,6 +222,8 @@ class MatchStatus(str, PyEnum):
     unmatched = "unmatched"
     duplicate = "duplicate"
     suggested = "suggested"
+    approved = "approved"
+    rejected = "rejected"
 
 class Document(Base):
     __tablename__ = "documents"
