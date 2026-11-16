@@ -334,5 +334,6 @@ class ReconciliationOut(BaseModel):
     exact_matches: int
     probable_matches: int
     divergent_matches: int
-    unmatched_transactions: int
     duplicate_matches: int
+    suggested_matches: int
+    unmatched_transactions: int

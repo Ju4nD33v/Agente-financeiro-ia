@@ -1,4 +1,6 @@
-
+import logging
+import os
+import httpx
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -19,10 +21,30 @@ from app.models import (
     MatchStatus,
 )
 
+from app.services.ai_reconciliation import (
+    AIReconciliationError,
+    build_ai_reconciliation_payload,
+    request_ai_suggestions,
+)
+
 from app.services.reconciliation_rules import (
     classify_transaction_pair,
     description_similarity,
 )
+
+
+logger = logging.getLogger(__name__)
+def _classify_exact_group(bank_count: int, accounting_count: int):
+    """Classifica grupos com mesma data e valor."""
+
+    if bank_count == 1 and accounting_count == 1:
+        return "exact"
+
+    if bank_count > 0 and accounting_count > 0:
+        if bank_count > 1 or accounting_count > 1:
+            return "duplicate"
+
+    return None
 
 
 def _save_match(
@@ -271,6 +293,87 @@ def _process_candidate_stage(
     return matched_count, duplicate_count
 
 
+def _apply_ai_suggestions(
+    db: Session,
+    reconciliation_id: UUID,
+    bank_remaining: dict,
+    accounting_remaining: dict,
+) -> int:
+    """Analisa transações restantes e salva sugestões da IA."""
+
+    ai_enabled = (
+        os.getenv("AI_RECONCILIATION_ENABLED", "false").lower()
+        == "true"
+    )
+
+    if not ai_enabled or not bank_remaining or not accounting_remaining:
+        return 0
+
+    api_key = os.getenv("OPENAI_API_KEY")
+    model = os.getenv("OPENAI_MODEL")
+
+    bank_items = list(bank_remaining.values())
+    accounting_items = list(accounting_remaining.values())
+
+    try:
+        payload = build_ai_reconciliation_payload(
+            bank_items,
+            accounting_items,
+        )
+
+        with httpx.Client(timeout=30.0) as client:
+            suggestions = request_ai_suggestions(
+                payload=payload,
+                api_key=api_key,
+                model=model,
+                bank_transaction_ids=set(bank_remaining.keys()),
+                accounting_transaction_ids=set(
+                    accounting_remaining.keys()
+                ),
+                bank_transactions=bank_items,
+                accounting_transactions=accounting_items,
+                client=client,
+            )
+
+    except (AIReconciliationError, httpx.HTTPError) as error:
+        logger.warning(
+            "Análise por IA indisponível. "
+            "A conciliação continuará sem sugestões: %s",
+            error,
+        )
+        return 0
+
+    suggested_count = 0
+
+    for suggestion in suggestions:
+        bank_id = suggestion["bank_transaction_id"]
+        accounting_id = suggestion["accounting_transaction_id"]
+
+        bank_transaction = bank_remaining.get(bank_id)
+        accounting_transaction = accounting_remaining.get(accounting_id)
+
+        if bank_transaction is None or accounting_transaction is None:
+            continue
+
+        _save_match(
+            db=db,
+            reconciliation_id=reconciliation_id,
+            status=MatchStatus.suggested,
+            bank_items=[bank_transaction],
+            accounting_items=[accounting_transaction],
+            rule="ai_suggestion",
+            explanation=suggestion["explanation"],
+            confidence=Decimal(str(suggestion["confidence"])),
+        )
+
+        bank_remaining.pop(bank_id)
+        accounting_remaining.pop(accounting_id)
+
+        suggested_count += 1
+
+    return suggested_count
+
+
 def execute_reconciliation(
     db: Session,
     company_id: UUID,
@@ -395,6 +498,7 @@ def execute_reconciliation(
         probable_matches = 0
         divergent_matches = 0
         duplicate_matches = 0
+        suggested_matches = 0
         unmatched_transactions = 0
 
         # 7. Prioridade: correspondências exatas.
@@ -426,7 +530,12 @@ def execute_reconciliation(
             bank_items = bank_groups.get(key, [])
             accounting_items = accounting_groups.get(key, [])
 
-            if len(bank_items) == 1 and len(accounting_items) == 1:
+            classification = _classify_exact_group(
+                len(bank_items),
+                len(accounting_items),
+            )
+
+            if classification == "exact":
 
                 _save_match(
                     db=db,
@@ -447,7 +556,7 @@ def execute_reconciliation(
                 bank_remaining.pop(bank_items[0].id, None)
                 accounting_remaining.pop(accounting_items[0].id, None)
 
-            elif len(bank_items) > 1 or len(accounting_items) > 1:
+            elif classification == "duplicate":
 
                 _save_match(
                     db=db,
@@ -499,7 +608,17 @@ def execute_reconciliation(
 
         duplicate_matches += divergent_duplicates
 
-        # 10. Transações sem correspondência.
+                # 10. Sugestões de conciliação por IA.
+
+        suggested_matches = _apply_ai_suggestions(
+            db=db,
+            reconciliation_id=reconciliation.id,
+            bank_remaining=bank_remaining,
+            accounting_remaining=accounting_remaining,
+        )
+
+        # 11. Transações sem correspondência.
+
 
         for transaction in bank_remaining.values():
 
@@ -535,7 +654,7 @@ def execute_reconciliation(
 
             unmatched_transactions += 1
 
-        # 11. Finalizar execução.
+        # 12. Finalizar execução.
 
         reconciliation.status = ReconciliationStatus.completed
         reconciliation.finished_at = datetime.now(timezone.utc)
@@ -554,6 +673,7 @@ def execute_reconciliation(
             "divergent_matches": divergent_matches,
             "unmatched_transactions": unmatched_transactions,
             "duplicate_matches": duplicate_matches,
+            "suggested_matches": suggested_matches,
         }
 
     except Exception:

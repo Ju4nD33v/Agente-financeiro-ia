@@ -221,6 +221,7 @@ class MatchStatus(str, PyEnum):
     divergent = "divergent"
     unmatched = "unmatched"
     duplicate = "duplicate"
+    suggested = "suggested"
 
 class Document(Base):
     __tablename__ = "documents"
