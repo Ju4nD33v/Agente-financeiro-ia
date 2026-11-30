@@ -76,7 +76,8 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 - **P2.** A mesma transação pode entrar em matches de várias execuções: `uq_reconciliation_transaction` vale só dentro de uma conciliação (`app/models.py:451`). Rodar duas vezes duplica todas as conciliações.
 - **P3.** Execução com falha é apagada: o `rollback` em `reconciliation_engine.py:679` remove o próprio registro `Reconciliation`; o status `failed` nunca persiste.
 - **P4.** Documento com erro de parse continua `received`; nenhum registro do erro.
-- **P5.** Upload duplicado simultâneo passa: `ix_documents_company_hash` não é `UNIQUE`.
+- **P5.** Upload duplicado simultâneo passa: `ix_documents_company_hash` não é `UNIQUE`. *(corrigido em `bfd39b0`)*
+- **P20.** *(encontrado na etapa 2)* As migrations não criavam a tabela `documents` nem o tipo `document_status` — tinham sido criados fora do Alembic. Um banco novo (produção, CI) falhava na revisão `737f9b3976e8`. *(corrigido em `72a0767`; o teste `test_migrations.py` agora garante que o banco criado só pelas migrations bate com os modelos)*
 
 ### Lacunas de regra de negócio
 - **P6.** Revisão só para `suggested` (`reconciliations.py:184`). Os casos que mais precisam de humano (`probable`, `divergent`, ambíguos) não podem ser decididos. Rejeitar não devolve as transações para nova tentativa.
@@ -185,14 +186,14 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Item | Status |
 |---|---|
 | Estrutura inspecionada, rotas/serviços/modelos/schemas revisados | ✅ (esta auditoria) |
-| Migrations e sincronização modelo × banco | ✅ |
+| Migrations e sincronização modelo × banco | ✅ (banco do zero corrigido em `72a0767`) |
 | Cadastro, login, JWT | ✅ (P1 corrigido em `70ef60d`) |
 | Cadastro e gestão de empresas | ✅ |
 | Descoberta de organizações do usuário | ✅ (`/auth/me`, `e22d9e4`) |
 | Controle de permissões centralizado | 🟡 |
 | Isolamento multi-tenant garantido por banco | 🟡 |
 | Tratamento global de erros e logs | ❌ |
-| Testes de integração dos endpoints | ❌ |
+| Testes de integração dos endpoints | ✅ (etapa 2) |
 
 ### Fase 2 — Processamento de documentos
 | Item | Status |
@@ -310,12 +311,12 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Regras e motor (unitários) | ✅ |
 | IA (simulada) | ✅ |
 | Aprovação/rejeição (simulada) | ✅ |
-| Autenticação | ❌ |
-| Permissões e isolamento com banco real | ❌ |
-| Upload e processamento de formatos | ❌ |
+| Autenticação | ✅ (16 testes de integração) |
+| Permissões e isolamento com banco real | ✅ (empresas, documentos, transações, conciliações) |
+| Upload e processamento de formatos | 🟡 (upload de todos os formatos; processamento só CSV, pois é o que existe) |
 | Integrações, assinaturas | ❌ |
 | Segurança | ❌ |
-| Integração e ponta a ponta | ❌ |
+| Integração e ponta a ponta | 🟡 (integração ✅; ponta a ponta depende do frontend) |
 | CI | ❌ |
 
 ### Fase 11 — Infraestrutura e publicação
@@ -346,6 +347,17 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 
 Pendente da etapa 1: trocar a senha do PostgreSQL (continua no histórico do git) e recriar o contêiner para aplicar a porta em `127.0.0.1`. Limpeza de pacotes sem uso em `requirements.txt` adiada para a etapa de infraestrutura.
 
+### Etapa 2 — Testes de integração com PostgreSQL (concluída em 30/11/2026)
+| Item | Commit |
+|---|---|
+| P20 — migrations criam o banco do zero; `env.py` aceita conexão externa | `72a0767` |
+| Infraestrutura (`tests/integration/conftest.py`, `helpers.py`), testes de auth e de migrations | `6c1fc59` |
+| Empresas, perfis e isolamento entre tenants | `34c7845` |
+| Upload, download, processamento e transações | `e8584c4` |
+| Motor de conciliação e revisão humana | `f091ca6` |
+
+Resultado: **138 testes passando e 6 `xfail`** (bugs conhecidos P2, P4, P6, P7, P8, P9, que passam a ser verificados automaticamente quando forem corrigidos). Antes: 50 testes, todos com banco simulado.
+
 ## 11. Próximo passo
 
-Executar o item 1 da ordem recomendada (correções rápidas), com testes e um commit por passo, e em seguida o item 2 (testes de integração com PostgreSQL real), que dá segurança para todas as mudanças seguintes.
+Etapa 3 da ordem recomendada: controle de acesso único por perfil (`require_company_access(min_role)`), vínculo usuário↔empresa e papéis validados no banco.
