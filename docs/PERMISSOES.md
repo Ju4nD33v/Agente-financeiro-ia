@@ -30,7 +30,7 @@ O perfil é validado no banco (`ck_memberships_role`).
 | `PATCH /companies/{id}`, `PATCH /companies/{id}/deactivate` | admin | Empresas da organização |
 | `GET /tenants/{id}/members` | admin | Organização |
 | `PATCH /tenants/{id}/members/{membership_id}` | admin (owner para mexer em owners) | Organização; precisa restar pelo menos 1 owner |
-| `/documents/*`, `/transactions/*`, `/reconciliations/*` | accountant | Empresa do `X-Company-Id` |
+| `/documents/*`, `/transactions/*`, `/reconciliations/*`, `/bank-accounts/*` | accountant | Empresa do `X-Company-Id` |
 
 ## Como usar numa rota nova
 
@@ -51,7 +51,7 @@ Toda consulta a dados da empresa deve filtrar por `access.company_id`. Os testes
 Segunda camada, independente dos filtros das rotas:
 
 1. `get_company_access` grava a organização validada em `app.tenant_id` (variável do PostgreSQL local à transação) — [app/tenant_context.py](../app/tenant_context.py). Depois de cada commit, um hook reaplica o valor na transação seguinte da mesma requisição.
-2. As tabelas `documents`, `transactions`, `reconciliations`, `reconciliation_matches` e `reconciliation_match_items` têm `tenant_id`, preenchido automaticamente a partir de `app.tenant_id`, e a política `tenant_isolation`: só se lê e grava linha com `tenant_id = app.tenant_id`. Sem organização definida, nada aparece e nada é gravado.
+2. As tabelas `documents`, `transactions`, `reconciliations`, `reconciliation_matches`, `reconciliation_match_items`, `bank_accounts` e `document_processing_runs` têm `tenant_id`, preenchido automaticamente a partir de `app.tenant_id`, e a política `tenant_isolation`: só se lê e grava linha com `tenant_id = app.tenant_id`. Sem organização definida, nada aparece e nada é gravado.
 3. Chaves estrangeiras compostas `(id, tenant_id)` impedem ligar registros de organizações diferentes — vale até para o usuário dono, que não passa pelo RLS.
 
 Usuários de banco:
@@ -67,7 +67,7 @@ Usuários de banco:
 
 - `app/audit.py` → `record_event(db, ...)` antes do `commit`: a operação e o registro são gravados juntos ou nenhum dos dois.
 - `audit_logs` é somente inclusão: o usuário da aplicação não tem permissão de alterar/excluir e um gatilho bloqueia `UPDATE`/`DELETE` até para o dono.
-- Eventos registrados: `tenant.registered`, `auth.login_succeeded`, `auth.login_failed`, `company.created/updated/deactivated`, `member.updated`, `document.uploaded/downloaded/processed`, `reconciliation.executed`, `match.approved/rejected`. Cada um guarda autor, organização, empresa, entidade, detalhes (alterações de/para), IP e user-agent.
+- Eventos registrados: `tenant.registered`, `auth.login_succeeded`, `auth.login_failed`, `company.created/updated/deactivated`, `member.updated`, `document.uploaded/downloaded/processed/processing_failed`, `bank_account.created/updated/deactivated`, `reconciliation.executed/failed`, `match.approved/rejected`. Cada um guarda autor, organização, empresa, entidade, detalhes (alterações de/para), IP e user-agent.
 - Consulta: `GET /tenants/{id}/audit-logs` (owner/admin), com filtros por empresa, ação, autor, entidade e período.
 - A decisão humana também fica no próprio match: `reviewed_by`, `reviewed_at`, `review_note`.
 
