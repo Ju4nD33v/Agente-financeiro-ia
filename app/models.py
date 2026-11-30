@@ -248,7 +248,14 @@ class Document(Base):
     )
 
     __table_args__ = (
-        Index("ix_documents_company_hash", "company_id", "file_hash"),
+        # Impede o mesmo arquivo duas vezes na empresa, inclusive
+        # em uploads simultaneos.
+        Index(
+            "uq_documents_company_hash",
+            "company_id",
+            "file_hash",
+            unique=True,
+        ),
     )
 
 class Transaction(Base):
