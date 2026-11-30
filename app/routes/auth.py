@@ -91,7 +91,7 @@ def register_tenant(
 
         db.add(membership)
 
-        company_data = None
+        company = None
 
         if data.tenant_type == "direct_company":
 
@@ -102,13 +102,6 @@ def register_tenant(
             )
 
             db.add(company)
-
-            company_data = {
-                "id": str(company.id),
-                "legal_name": company.legal_name,
-                "cnpj": company.cnpj
-            }
-
 
         db.commit()
 
@@ -129,6 +122,16 @@ def register_tenant(
 
         db.rollback()
         raise
+
+    # O id da empresa so existe depois do flush/commit.
+    company_data = None
+
+    if company is not None:
+        company_data = {
+            "id": str(company.id),
+            "legal_name": company.legal_name,
+            "cnpj": company.cnpj
+        }
 
     return {
         "user": {
