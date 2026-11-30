@@ -3,6 +3,7 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Request,
     status
 )
 
@@ -21,6 +22,7 @@ from app.models import (
 )
 
 from app.permissions import accessible_companies
+from app.rate_limit import limiter, login_limit, register_limit
 
 from app.schemas import (
     TenantRegistrationIn,
@@ -50,7 +52,9 @@ router = APIRouter(
     response_model=RegistrationOut,
     status_code=status.HTTP_201_CREATED
 )
+@limiter.limit(register_limit)
 def register_tenant(
+    request: Request,
     data: TenantRegistrationIn,
     db: Session = Depends(get_db)
 ):
@@ -168,7 +172,9 @@ def register_tenant(
     "/login",
     response_model=TokenOut
 )
+@limiter.limit(login_limit)
 def login(
+    request: Request,
     data: LoginIn,
     db: Session = Depends(get_db)
 ):

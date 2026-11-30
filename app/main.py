@@ -4,6 +4,9 @@ from app.audit import audit_request_context
 from app.config import Settings, get_settings
 from app.http_security import add_cors, security_headers
 from app.observability import configure_logging, request_context
+from slowapi.errors import RateLimitExceeded
+
+from app.rate_limit import limiter, rate_limit_exceeded
 from app.routes import documents
 from app.routes.audit import router as audit_router
 from app.routes.auth import router as auth_router
@@ -28,6 +31,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
     )
+
+    application.state.limiter = limiter
+    application.add_exception_handler(RateLimitExceeded, rate_limit_exceeded)
 
     # Middlewares: o ultimo registrado e o mais externo.
     # Disponibiliza IP e user-agent para o registro de auditoria.
