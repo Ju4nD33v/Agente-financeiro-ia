@@ -127,3 +127,49 @@ async def request_context(request: Request, call_next):
             },
         )
         request_id_var.reset(token)
+
+
+# ---------------------------------------------------------------- Sentry
+
+_SENSITIVE_HEADERS = {"authorization", "cookie", "x-company-id"}
+
+
+def _scrub_event(event, hint):
+    """Remove cabecalhos sensiveis antes de enviar ao Sentry."""
+
+    request = event.get("request") or {}
+    headers = request.get("headers") or {}
+
+    if isinstance(headers, dict):
+        request["headers"] = {
+            key: ("[removido]" if key.lower() in _SENSITIVE_HEADERS else value)
+            for key, value in headers.items()
+        }
+
+    request.pop("data", None)
+    request.pop("cookies", None)
+    request.pop("query_string", None)
+
+    return event
+
+
+def init_sentry(settings: Settings) -> bool:
+    """Ativa o Sentry somente com SENTRY_DSN definido."""
+
+    if not settings.sentry_dsn:
+        return False
+
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn.get_secret_value(),
+        environment=settings.environment,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
+        # Dados financeiros e tokens nao saem do servidor.
+        send_default_pii=False,
+        max_request_body_size="never",
+        include_local_variables=False,
+        before_send=_scrub_event,
+    )
+
+    return True
