@@ -292,6 +292,35 @@ class CompanyOut(BaseModel):
     created_at: datetime
 
 
+class MeCompanyOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    legal_name: str
+    trade_name: str | None
+    cnpj: str
+    is_active: bool
+
+
+class MeMembershipOut(BaseModel):
+
+    tenant_id: UUID
+    tenant_name: str
+    tenant_type: str
+    role: str
+    companies: list[MeCompanyOut]
+
+
+class MeOut(BaseModel):
+
+    id: UUID
+    full_name: str
+    email: EmailStr
+    is_active: bool
+    memberships: list[MeMembershipOut]
+
+
 class TransactionOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)

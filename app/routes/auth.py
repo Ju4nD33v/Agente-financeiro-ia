@@ -23,6 +23,7 @@ from app.schemas import (
     TenantRegistrationIn,
     RegistrationOut,
     LoginIn,
+    MeOut,
     TokenOut
 )
 
@@ -191,14 +192,53 @@ def login(
 
 
 
-@router.get("/me")
+@router.get(
+    "/me",
+    response_model=MeOut
+)
 def read_current_user(
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
 
+    # Organizacoes ativas das quais o usuario participa.
+    rows = db.execute(
+        select(Membership, Tenant)
+        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .where(
+            Membership.user_id == current_user.id,
+            Tenant.is_active.is_(True)
+        )
+        .order_by(Tenant.name.asc())
+    ).all()
+
+    tenant_ids = [tenant.id for _, tenant in rows]
+
+    companies_by_tenant = {tenant_id: [] for tenant_id in tenant_ids}
+
+    if tenant_ids:
+        companies = db.scalars(
+            select(Company)
+            .where(Company.tenant_id.in_(tenant_ids))
+            .order_by(Company.legal_name.asc())
+        ).all()
+
+        for company in companies:
+            companies_by_tenant[company.tenant_id].append(company)
+
     return {
-        "id": str(current_user.id),
+        "id": current_user.id,
         "full_name": current_user.full_name,
         "email": current_user.email,
-        "is_active": current_user.is_active
+        "is_active": current_user.is_active,
+        "memberships": [
+            {
+                "tenant_id": tenant.id,
+                "tenant_name": tenant.name,
+                "tenant_type": tenant.tenant_type,
+                "role": membership.role,
+                "companies": companies_by_tenant[tenant.id]
+            }
+            for membership, tenant in rows
+        ]
     }
