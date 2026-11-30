@@ -2,7 +2,7 @@
 
 API (FastAPI + PostgreSQL) para conciliação bancária com regras determinísticas, sugestões por IA e revisão humana.
 
-Estado do projeto, problemas conhecidos e roadmap: [docs/AUDITORIA_E_ROADMAP.md](docs/AUDITORIA_E_ROADMAP.md).
+Estado do projeto, problemas conhecidos e roadmap: [docs/AUDITORIA_E_ROADMAP.md](docs/AUDITORIA_E_ROADMAP.md). Permissões, isolamento e auditoria: [docs/PERMISSOES.md](docs/PERMISSOES.md).
 
 ## Ambiente de desenvolvimento
 
@@ -12,9 +12,20 @@ docker compose up -d          # PostgreSQL 16 em 127.0.0.1:5432
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-alembic upgrade head
+alembic upgrade head          # usa MIGRATION_DATABASE_URL (dono das tabelas)
+```
+
+Crie o usuário restrito da aplicação (uma vez por servidor de banco). A senha vem de variável de ambiente e não é exibida; depois coloque-a no `DATABASE_URL` do `.env`:
+
+```bash
+APP_DB_PASSWORD='<senha longa>' MIGRATION_DATABASE_URL='<url do dono>' python scripts/create_app_db_user.py
+```
+
+```bash
 uvicorn app.main:app --reload
 ```
+
+> A aplicação **precisa** conectar com o usuário restrito (`DATABASE_URL`). Com o usuário dono ou um superusuário, o PostgreSQL ignora o Row-Level Security. Os testes de integração recusam rodar nessa situação.
 
 Documentação interativa da API: http://127.0.0.1:8000/docs
 
@@ -28,7 +39,8 @@ python -m pytest tests/integration    # só integração
 
 Os testes de integração usam um PostgreSQL real, num banco separado:
 
-- Por padrão `<banco do DATABASE_URL>_test` (ex.: `conciliacao_test`), criado automaticamente; ou defina `TEST_DATABASE_URL`. O nome precisa terminar em `_test`.
+- Por padrão `<banco do DATABASE_URL>_test` (ex.: `conciliacao_test`), criado automaticamente; ou defina `TEST_DATABASE_URL` (usuário da aplicação) e `TEST_MIGRATION_DATABASE_URL` (dono). O nome precisa terminar em `_test`.
+- O dono cria o banco e aplica as migrations; os testes rodam com o usuário restrito, então o Row-Level Security vale em toda a suíte.
 - O schema é apagado e recriado **somente pelas migrations** a cada execução — se uma migration quebrar, os testes quebram.
 - Cada teste roda numa transação desfeita no final; arquivos enviados vão para um diretório temporário. O banco e o `private_storage` de desenvolvimento não são tocados.
 - Nenhum teste chama a OpenAI. Onde o fluxo de IA é testado, só a chamada HTTP é substituída.
