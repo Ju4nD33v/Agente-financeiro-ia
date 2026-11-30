@@ -5,7 +5,6 @@ from fastapi import (
     Depends,
     File,
     Form,
-    Header,
     HTTPException,
     UploadFile
 )
@@ -16,72 +15,19 @@ from urllib.parse import quote
 from fastapi.responses import Response
 
 from app.database import get_db
-from app.security import get_current_user
-
 from app.models import (
     Document,
     DocumentStatus,
     DocumentSource,
-    Company,
-    Membership,
-    Tenant,
-    User,
     Transaction
 )
+from app.permissions import CompanyAccess, company_member
 from app.services.transaction_parser import parse_csv_transactions
 from app.storage import LocalStorage
 from app.validators import MAX_FILE_SIZE_BYTES, validate_and_identify_file
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 storage = LocalStorage(base_dir="private_storage")
-
-
-
-def get_current_company_id(
-    x_company_id: uuid.UUID = Header(..., alias="X-Company-Id"),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-) -> uuid.UUID:
-
-    # Procura uma empresa pertencente a uma organizacao
-    # na qual o usuario possui um vinculo ativo.
-
-    membership = (
-        db.query(Membership)
-        .join(
-            Company,
-            Company.tenant_id == Membership.tenant_id
-        )
-        .join(
-            Tenant,
-            Tenant.id == Company.tenant_id
-        )
-        .filter(
-            Company.id == x_company_id,
-            Membership.user_id == current_user.id,
-            Company.is_active.is_(True),
-            Tenant.is_active.is_(True)
-        )
-        .first()
-    )
-
-    # Impede acesso a empresas sem autorizacao
-    if membership is None:
-
-        raise HTTPException(
-            status_code=404,
-            detail="Empresa nao encontrada ou sem acesso."
-        )
-
-    # Usuarios somente de consulta nao podem enviar documentos
-    if membership.role not in {"owner", "admin", "accountant"}:
-
-        raise HTTPException(
-            status_code=403,
-            detail="Seu perfil nao permite enviar documentos."
-        )
-
-    return x_company_id
 
 
 
@@ -103,9 +49,10 @@ async def _read_bounded(file: UploadFile, max_bytes: int) -> bytes:
 async def upload_document(
     file: UploadFile = File(...),
     source: DocumentSource = Form(...),
-    company_id: uuid.UUID = Depends(get_current_company_id),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
+    company_id = access.company_id
     content = await _read_bounded(file, MAX_FILE_SIZE_BYTES)
     ext, mime_type = validate_and_identify_file(file.filename or "", content)
 
@@ -178,29 +125,10 @@ async def upload_document(
 
 @router.get("/")
 def list_documents(
-    x_company_id: uuid.UUID = Header(..., alias="X-Company-Id"),
-    current_user: User = Depends(get_current_user),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
-    # Verifica se o usuário tem acesso à empresa.
-    company = (
-        db.query(Company)
-        .join(Membership, Membership.tenant_id == Company.tenant_id)
-        .join(Tenant, Tenant.id == Company.tenant_id)
-        .filter(
-            Company.id == x_company_id,
-            Membership.user_id == current_user.id,
-            Company.is_active.is_(True),
-            Tenant.is_active.is_(True),
-        )
-        .first()
-    )
-
-    if company is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Empresa nao encontrada ou sem acesso.",
-        )
+    x_company_id = access.company_id
 
     # Busca somente documentos da empresa autorizada.
     documents = (
@@ -229,29 +157,10 @@ def list_documents(
 @router.get("/{document_id}/download")
 def download_document(
     document_id: uuid.UUID,
-    x_company_id: uuid.UUID = Header(..., alias="X-Company-Id"),
-    current_user: User = Depends(get_current_user),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
-    # Verifica se o usuário possui acesso à empresa.
-    company = (
-        db.query(Company)
-        .join(Membership, Membership.tenant_id == Company.tenant_id)
-        .join(Tenant, Tenant.id == Company.tenant_id)
-        .filter(
-            Company.id == x_company_id,
-            Membership.user_id == current_user.id,
-            Company.is_active.is_(True),
-            Tenant.is_active.is_(True),
-        )
-        .first()
-    )
-
-    if company is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Empresa não encontrada ou sem acesso.",
-        )
+    x_company_id = access.company_id
 
     # Busca o documento exclusivamente dentro da empresa autorizada.
     document = (
@@ -300,9 +209,11 @@ def download_document(
 @router.post("/{document_id}/process")
 def process_document(
     document_id: uuid.UUID,
-    company_id: uuid.UUID = Depends(get_current_company_id),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
+    company_id = access.company_id
+
     # Busca o documento somente dentro da empresa autorizada.
     document = (
         db.query(Document)

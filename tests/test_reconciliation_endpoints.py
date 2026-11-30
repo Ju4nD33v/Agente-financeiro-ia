@@ -10,7 +10,7 @@ from app.main import app
 from app.database import get_db
 from app.security import get_current_user
 from app.models import MatchStatus
-from app.routes.transactions import get_company_for_read
+from app.permissions import company_member
 
 
 class TestReconciliationEndpoints(unittest.TestCase):
@@ -31,8 +31,11 @@ class TestReconciliationEndpoints(unittest.TestCase):
             yield self.db
 
         app.dependency_overrides[get_db] = override_db
-        app.dependency_overrides[get_company_for_read] = (
-            lambda: self.company_id
+        app.dependency_overrides[company_member] = (
+            lambda: SimpleNamespace(
+                company_id=self.company_id,
+                user=self.user,
+            )
         )
 
         self.client = TestClient(app)
@@ -153,18 +156,14 @@ class TestReconciliationEndpoints(unittest.TestCase):
         )
 
     def test_user_without_company_membership_is_denied(self):
-        app.dependency_overrides.pop(get_company_for_read)
+        app.dependency_overrides.pop(company_member)
 
         app.dependency_overrides[get_current_user] = (
             lambda: self.user
         )
 
-        membership_query = MagicMock()
-        membership_query.join.return_value = membership_query
-        membership_query.filter.return_value = membership_query
-        membership_query.first.return_value = None
-
-        self.db.query.return_value = membership_query
+        # Nenhum vinculo encontrado para a empresa.
+        self.db.execute.return_value.first.return_value = None
 
         response = self.client.get(
             f"/reconciliations/{self.reconciliation_id}/matches",
