@@ -379,6 +379,18 @@ class ReconciliationCreateIn(BaseModel):
     accounting_document_id: UUID
 
 
+class ReviewDecisionIn(BaseModel):
+
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("note")
+    @classmethod
+    def normalize_note(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
+
+
 class ReconciliationMatchOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
@@ -388,6 +400,9 @@ class ReconciliationMatchOut(BaseModel):
     confidence: Decimal | None
     rule: str | None
     explanation: str | None
+    reviewed_by: UUID | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
 
 
 class ReconciliationMatchReviewOut(BaseModel):
@@ -397,6 +412,9 @@ class ReconciliationMatchReviewOut(BaseModel):
     confidence: Decimal | None
     rule: str | None
     explanation: str | None
+    reviewed_by: UUID | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
 
     bank_transactions: list[TransactionOut]
     accounting_transactions: list[TransactionOut]
@@ -418,3 +436,19 @@ class ReconciliationOut(BaseModel):
     duplicate_matches: int
     suggested_matches: int
     unmatched_transactions: int
+
+class AuditLogOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    tenant_id: UUID | None
+    company_id: UUID | None
+    actor_user_id: UUID | None
+    action: str
+    entity_type: str | None
+    entity_id: UUID | None
+    details: dict | None
+    ip_address: str | None
+    user_agent: str | None
+    created_at: datetime

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.audit import record_event
 from app.database import get_db
 
 from app.models import (
@@ -80,7 +81,6 @@ def register_tenant(
 
     try:
 
-        #nco
         db.add(tenant)
         db.add(user)
 
@@ -105,6 +105,19 @@ def register_tenant(
             )
 
             db.add(company)
+
+        db.flush()
+
+        record_event(
+            db,
+            action="tenant.registered",
+            actor_user_id=user.id,
+            tenant_id=tenant.id,
+            company_id=company.id if company else None,
+            entity_type="tenant",
+            entity_id=tenant.id,
+            details={"tenant_type": tenant.tenant_type},
+        )
 
         db.commit()
 
@@ -166,10 +179,20 @@ def login(
     )
 
 
+    email = str(data.email).lower()
+
     if user is None or not verify_password(
         data.password,
         user.hashed_password
     ):
+
+        record_event(
+            db,
+            action="auth.login_failed",
+            actor_user_id=user.id if user else None,
+            details={"email": email, "reason": "invalid_credentials"},
+        )
+        db.commit()
 
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -179,10 +202,25 @@ def login(
 
     if not user.is_active:
 
+        record_event(
+            db,
+            action="auth.login_failed",
+            actor_user_id=user.id,
+            details={"email": email, "reason": "inactive_user"},
+        )
+        db.commit()
+
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Esta conta esta desativada."
         )
+
+    record_event(
+        db,
+        action="auth.login_succeeded",
+        actor_user_id=user.id,
+    )
+    db.commit()
 
     access_token = create_access_token(user.id)
 

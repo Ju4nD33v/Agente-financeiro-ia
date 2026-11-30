@@ -10,6 +10,7 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.audit import changes, record_event
 from app.database import get_db
 
 from app.models import Company, User
@@ -65,6 +66,19 @@ def create_company(
     try:
 
         db.add(company)
+        db.flush()
+
+        record_event(
+            db,
+            action="company.created",
+            actor_user_id=current_user.id,
+            tenant_id=company.tenant_id,
+            company_id=company.id,
+            entity_type="company",
+            entity_id=company.id,
+            details={"legal_name": company.legal_name, "cnpj": company.cnpj},
+        )
+
         db.commit()
         db.refresh(company)
 
@@ -144,10 +158,25 @@ def update_company(
         exclude_unset=True
     )
 
+    before = {field: getattr(company, field) for field in update_data}
+
     for field, value in update_data.items():
         setattr(company, field, value)
 
     try:
+
+        db.flush()
+
+        record_event(
+            db,
+            action="company.updated",
+            actor_user_id=current_user.id,
+            tenant_id=company.tenant_id,
+            company_id=company.id,
+            entity_type="company",
+            entity_id=company.id,
+            details={"changes": changes(before, update_data)},
+        )
 
         db.commit()
         db.refresh(company)
@@ -191,6 +220,16 @@ def deactivate_company(
         )
 
     company.is_active = False
+
+    record_event(
+        db,
+        action="company.deactivated",
+        actor_user_id=current_user.id,
+        tenant_id=company.tenant_id,
+        company_id=company.id,
+        entity_type="company",
+        entity_id=company.id,
+    )
 
     db.commit()
     db.refresh(company)

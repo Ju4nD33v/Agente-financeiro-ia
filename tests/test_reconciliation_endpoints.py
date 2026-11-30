@@ -34,6 +34,10 @@ class TestReconciliationEndpoints(unittest.TestCase):
         app.dependency_overrides[company_member] = (
             lambda: SimpleNamespace(
                 company_id=self.company_id,
+                company=SimpleNamespace(
+                    id=self.company_id,
+                    tenant_id=uuid4(),
+                ),
                 user=self.user,
             )
         )
@@ -193,6 +197,9 @@ class TestReconciliationEndpoints(unittest.TestCase):
             confidence=Decimal("95.00"),
             rule="ai_similarity",
             explanation="Sugestão de conciliação.",
+            reviewed_by=None,
+            reviewed_at=None,
+            review_note=None,
             created_at=datetime.now(timezone.utc),
         )
 

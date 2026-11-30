@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from urllib.parse import quote
 from fastapi.responses import Response
 
+from app.audit import record_event
 from app.database import get_db
 from app.models import (
     Document,
@@ -90,6 +91,21 @@ async def upload_document(
 
     try:
         db.add(document)
+        record_event(
+            db,
+            action="document.uploaded",
+            actor_user_id=access.user.id,
+            tenant_id=access.company.tenant_id,
+            company_id=access.company_id,
+            entity_type="document",
+            entity_id=document.id,
+            details={
+                "original_name": document.original_name,
+                "source": document.source,
+                "size_bytes": document.size_bytes,
+                "file_hash": document.file_hash,
+            },
+        )
         db.commit()
         db.refresh(document)
     except IntegrityError as error:
@@ -193,6 +209,18 @@ def download_document(
             status_code=500,
             detail="Caminho de armazenamento inválido.",
         )
+
+    # Acesso a documento financeiro fica registrado.
+    record_event(
+        db,
+        action="document.downloaded",
+        actor_user_id=access.user.id,
+        tenant_id=access.company.tenant_id,
+        company_id=access.company_id,
+        entity_type="document",
+        entity_id=document.id,
+    )
+    db.commit()
 
     # Prepara o nome original para o download.
     filename = quote(document.original_name, safe="")
@@ -299,6 +327,17 @@ def process_document(
         db.add_all(transactions)
 
         document.status = DocumentStatus.extracted
+
+        record_event(
+            db,
+            action="document.processed",
+            actor_user_id=access.user.id,
+            tenant_id=access.company.tenant_id,
+            company_id=access.company_id,
+            entity_type="document",
+            entity_id=document.id,
+            details={"transactions_imported": len(transactions)},
+        )
 
         db.commit()
 
