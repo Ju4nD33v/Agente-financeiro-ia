@@ -1,9 +1,15 @@
-from fastapi import FastAPI
+import logging
+
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.audit import audit_request_context
 from app.config import Settings, get_settings
+from app.database import get_db
 from app.http_security import add_cors, security_headers
-from app.observability import configure_logging, request_context
+from app.observability import configure_logging, init_sentry, request_context
 from slowapi.errors import RateLimitExceeded
 
 from app.rate_limit import limiter, rate_limit_exceeded
@@ -20,6 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
     configure_logging(settings)
+    init_sentry(settings)
 
     docs = settings.show_docs
 
@@ -52,12 +59,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(tenants_router)
     application.include_router(audit_router)
 
-    @application.get("/health")
+    @application.get("/health", tags=["Saude"])
     def verificar_sistema():
+        """Processo no ar (liveness)."""
         return {
             "status": "ok",
             "mensagem": "API funcionando corretamente",
         }
+
+    @application.get("/health/ready", tags=["Saude"])
+    def verificar_prontidao(db: Session = Depends(get_db)):
+        """Pronto para receber trafego: banco respondendo (readiness)."""
+        try:
+            db.execute(text("SELECT 1"))
+        except Exception:
+            logging.getLogger("app.health").exception("Banco indisponivel")
+            return JSONResponse(
+                status_code=503,
+                content={"status": "unavailable", "database": "error"},
+            )
+
+        return {"status": "ok", "database": "ok"}
 
     return application
 
