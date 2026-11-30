@@ -43,7 +43,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 | Processamento de documentos | CSV `data,descricao,valor` com data ISO | OFX, PDF, XML, JPG, PNG retornam 415; CSV de bancos reais (`dd/mm/aaaa`, `1.234,56`, `;`) falha |
 | Status de documento | Enum com `error`, `review_required`, `processing` | Nunca usados; falha não é registrada |
 | Multi-tenancy | Tenants, memberships, filtros por empresa nas rotas | Sem vínculo usuário↔empresa, sem `tenant_id` nas tabelas de dados, sem RLS, sem testes reais |
-| Permissões | Papéis owner/admin/accountant | Papel não validado no banco; revisão sem checagem de papel; verificação duplicada em 4 lugares |
+| Permissões | Centralizadas em `app/permissions.py`, perfis validados no banco, acesso por empresa (etapa 3) | Perfil somente leitura; auditoria de decisões |
 | Motor de conciliação | Regras e agrupamento | Bloqueio entre execuções, duplicidade intra-documento, 1:N/N:1, janela de datas, confiança composta |
 | Revisão humana | Aprovar/rejeitar `suggested` | Revisar `probable`/`divergent`/ambíguos, conciliação manual, desfazer, motivo, autor, histórico |
 | IA | Chamada real e validação | Fila, lotes, tokens/custo, limites, validação parcial, prompts de extração de documentos |
@@ -92,7 +92,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 - **P13.** Chamada HTTP à IA dentro da transação do banco, até 30 s, com todas as transações restantes num único prompt (estoura contexto em extratos grandes).
 - **P14.** Validação da IA tudo-ou-nada: uma sugestão inválida descarta todas.
 - **P15.** Comparação O(n×m) com `SequenceMatcher`: 5.000 × 5.000 linhas = 25 milhões de comparações por etapa.
-- **P16.** Verificação de acesso à empresa copiada em 4 lugares; mistura de `db.query` (legado) e `select()` (2.0).
+- **P16.** Verificação de acesso à empresa copiada em 4 lugares; mistura de `db.query` (legado) e `select()` (2.0). *(cópias removidas na etapa 3; a mistura de estilos de consulta continua)*
 - **P17.** `ON DELETE CASCADE` empresa → documentos → transações → conciliações apaga histórico auditável.
 - **P18.** `.gitignore` contém por engano um comando `cat >> .gitignore <<'EOF'`; arquivos `teste_*.csv` soltos na raiz.
 - **P19.** `requirements.txt` sem `pytest`; pacotes sem uso (`psycopg2-binary` junto com `psycopg`, `fastapi-cloud-cli`, OpenTelemetry); sem separação dev/prod.
@@ -106,7 +106,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 | S1 | Senha do PostgreSQL versionada em `compose.yaml` (commit `626ef73`) e porta 5432 publicada em todas as interfaces | **Crítica** | Trocar a senha, mover para `.env`, publicar só em `127.0.0.1` |
 | S2 | Isolamento multi-tenant só por filtros manuais; `transactions`, `reconciliation_matches` e `reconciliation_match_items` não têm `tenant_id`/`company_id` | **Crítica** | Uma consulta nova sem `join` vaza dados. Recomendado: `tenant_id` + Row-Level Security |
 | S3 | Aprovação/rejeição sem checagem de papel e sem log de quem decidiu | **Alta** | Qualquer membro do tenant decide |
-| S4 | Accountant acessa todas as empresas do tenant | **Alta** | Sem vínculo usuário↔empresa |
+| S4 | Accountant acessa todas as empresas do tenant | **Alta** | **Corrigido na etapa 3** (`membership_companies`) |
 | S5 | Sem rate limiting em login e cadastro | **Alta** | Força bruta e criação em massa de contas |
 | S6 | Sem revogação de token (logout, troca de senha, usuário removido continua válido até expirar — mitigado por checar `is_active`) | Média | Token de 30 min, sem refresh |
 | S7 | Documentos financeiros gravados sem criptografia em disco local; diretório com permissão `775` | **Alta** | Usar storage com criptografia (S3 SSE/KMS) e permissão `700` |
@@ -190,7 +190,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Cadastro, login, JWT | ✅ (P1 corrigido em `70ef60d`) |
 | Cadastro e gestão de empresas | ✅ |
 | Descoberta de organizações do usuário | ✅ (`/auth/me`, `e22d9e4`) |
-| Controle de permissões centralizado | 🟡 |
+| Controle de permissões centralizado | ✅ (`app/permissions.py`, etapa 3) |
 | Isolamento multi-tenant garantido por banco | 🟡 |
 | Tratamento global de erros e logs | ❌ |
 | Testes de integração dos endpoints | ✅ (etapa 2) |
@@ -293,7 +293,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Proteção de credenciais | 🟡 (senha fora do compose e trocada; falta cofre de segredos em produção) |
 | Criptografia de dados sensíveis | ❌ |
 | Proteção de tokens | 🟡 (JWT correto; sem revogação/refresh) |
-| Controle de acesso | 🟡 |
+| Controle de acesso | ✅ (perfis validados, acesso por empresa; falta perfil somente leitura) |
 | Isolamento multi-tenant | 🟡 |
 | Validação de uploads | ✅ (falta antivírus e limites para OCR) |
 | SQL Injection | ✅ (só ORM) |
@@ -358,6 +358,17 @@ Senha do PostgreSQL trocada em 30/11/2026 (`ALTER ROLE`, `.env` atualizado; a se
 
 Resultado: **138 testes passando e 6 `xfail`** (bugs conhecidos P2, P4, P6, P7, P8, P9, que passam a ser verificados automaticamente quando forem corrigidos). Antes: 50 testes, todos com banco simulado.
 
+### Etapa 3 — Controle de acesso único (concluída em 30/11/2026)
+| Item | Commit |
+|---|---|
+| Perfis validados no banco (`ck_memberships_role`), `memberships.all_companies` e tabela `membership_companies` (migration `9b3f6d1e4a20`) | `5bbb2d6` |
+| `app/permissions.py` substitui as 4 cópias da verificação de acesso; listagens e `/auth/me` respeitam a restrição | `5b841a6` |
+| `GET/PATCH /tenants/{id}/members` (perfil e empresas liberadas) | `d353b2a` |
+| Testes de acesso restrito e hierarquia | `c915d17` |
+| Matriz de permissões em [docs/PERMISSOES.md](PERMISSOES.md) | este commit |
+
+Resultado: **168 testes passando e 6 `xfail`**. S4 e P16 corrigidos. S3 (quem pode aprovar): todos os perfis atuais podem revisar conciliações, o que é intencional para accountants; a falta de registro de quem decidiu (P7) segue para a etapa 4.
+
 ## 11. Próximo passo
 
-Etapa 3 da ordem recomendada: controle de acesso único por perfil (`require_company_access(min_role)`), vínculo usuário↔empresa e papéis validados no banco.
+Etapa 4 da ordem recomendada: isolamento reforçado no banco (`tenant_id` nas tabelas de dados + Row-Level Security), tabela `audit_log` e campos de revisão nos matches (S2, S11, P7).
