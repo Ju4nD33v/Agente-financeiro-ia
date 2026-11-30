@@ -292,6 +292,45 @@ class CompanyOut(BaseModel):
     created_at: datetime
 
 
+class MemberOut(BaseModel):
+
+    membership_id: UUID
+    user_id: UUID
+    full_name: str
+    email: EmailStr
+    role: str
+    all_companies: bool
+    company_ids: list[UUID]
+    created_at: datetime
+
+
+class MemberUpdateIn(BaseModel):
+    """
+    Altera perfil e acesso de um membro.
+
+    - all_companies: so tem efeito para accountant (owner/admin
+      sempre acessam todas as empresas).
+    - company_ids: substitui a lista de empresas liberadas quando
+      all_companies for False.
+    """
+
+    role: Literal["owner", "admin", "accountant"] | None = None
+    all_companies: bool | None = None
+    company_ids: list[UUID] | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_member_update(self):
+
+        if not self.model_fields_set:
+            raise ValueError("Informe pelo menos um campo para atualizar.")
+
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"O campo {field} não pode ser nulo.")
+
+        return self
+
+
 class MeCompanyOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
