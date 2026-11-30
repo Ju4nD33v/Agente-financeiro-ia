@@ -2,49 +2,21 @@
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.security import get_current_user
-from app.models import Transaction, Document, Company, Membership, Tenant, User
+from app.models import Transaction, Document
+from app.permissions import CompanyAccess, company_member
 from app.schemas import TransactionOut
 
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
 
-def get_company_for_read(
-    x_company_id: uuid.UUID = Header(..., alias="X-Company-Id"),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> uuid.UUID:
-
-    membership = (
-        db.query(Membership)
-        .join(Company, Company.tenant_id == Membership.tenant_id)
-        .join(Tenant, Tenant.id == Company.tenant_id)
-        .filter(
-            Company.id == x_company_id,
-            Membership.user_id == current_user.id,
-            Company.is_active.is_(True),
-            Tenant.is_active.is_(True),
-        )
-        .first()
-    )
-
-    if membership is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Empresa não encontrada ou sem acesso.",
-        )
-
-    return x_company_id
-
-
 @router.get("/", response_model=list[TransactionOut])
 def list_transactions(
-    company_id: uuid.UUID = Depends(get_company_for_read),
+    access: CompanyAccess = Depends(company_member),
     document_id: uuid.UUID | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -62,7 +34,7 @@ def list_transactions(
     query = (
         db.query(Transaction)
         .join(Document, Transaction.document_id == Document.id)
-        .filter(Document.company_id == company_id)
+        .filter(Document.company_id == access.company_id)
     )
 
     if document_id:

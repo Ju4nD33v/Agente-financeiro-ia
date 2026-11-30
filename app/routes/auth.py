@@ -19,6 +19,8 @@ from app.models import (
     Company
 )
 
+from app.permissions import accessible_companies
+
 from app.schemas import (
     TenantRegistrationIn,
     RegistrationOut,
@@ -217,9 +219,9 @@ def read_current_user(
     companies_by_tenant = {tenant_id: [] for tenant_id in tenant_ids}
 
     if tenant_ids:
+        # Respeita o acesso restrito por empresa.
         companies = db.scalars(
-            select(Company)
-            .where(Company.tenant_id.in_(tenant_ids))
+            accessible_companies(current_user.id)
             .order_by(Company.legal_name.asc())
         ).all()
 

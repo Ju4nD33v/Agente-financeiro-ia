@@ -7,17 +7,17 @@ from fastapi import (
     status
 )
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 
-from app.models import (
-    Company,
-    Membership,
-    Tenant,
-    User
+from app.models import Company, User
+from app.permissions import (
+    Role,
+    accessible_companies,
+    get_company_access,
+    get_tenant_membership,
 )
 
 from app.schemas import (
@@ -35,76 +35,6 @@ router = APIRouter(
 )
 
 
-# Verifica se o usuario pertence a uma organizacao ativa.
-def get_membership(
-    tenant_id: uuid.UUID,
-    current_user: User,
-    db: Session
-):
-
-    membership = db.scalar(
-        select(Membership)
-        .join(
-            Tenant,
-            Tenant.id == Membership.tenant_id
-        )
-        .where(
-            Membership.tenant_id == tenant_id,
-            Membership.user_id == current_user.id,
-            Tenant.is_active.is_(True)
-        )
-    )
-
-    return membership
-
-
-# Busca uma empresa que pertence a uma organizacao
-# na qual o usuario possui vinculo.
-def get_accessible_company(
-    company_id: uuid.UUID,
-    current_user: User,
-    db: Session
-):
-
-    company = db.scalar(
-        select(Company)
-        .join(
-            Membership,
-            Membership.tenant_id == Company.tenant_id
-        )
-        .join(
-            Tenant,
-            Tenant.id == Company.tenant_id
-        )
-        .where(
-            Company.id == company_id,
-            Membership.user_id == current_user.id,
-            Tenant.is_active.is_(True)
-        )
-    )
-
-    if company is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Empresa nao encontrada ou sem acesso."
-        )
-
-    return company
-
-
-# Somente owner e admin podem gerenciar empresas.
-def require_company_admin(
-    membership: Membership
-):
-
-    if membership.role not in {"owner", "admin"}:
-
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Seu perfil nao permite gerenciar empresas."
-        )
-
-
 # Cadastra uma empresa em uma organizacao autorizada.
 @router.post(
     "/",
@@ -117,19 +47,13 @@ def create_company(
     db: Session = Depends(get_db)
 ):
 
-    membership = get_membership(
+    # Somente owner e admin cadastram empresas.
+    get_tenant_membership(
         data.tenant_id,
         current_user,
-        db
+        db,
+        min_role=Role.admin
     )
-
-    if membership is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Organizacao nao encontrada ou sem acesso."
-        )
-
-    require_company_admin(membership)
 
     company = Company(
         tenant_id=data.tenant_id,
@@ -167,19 +91,7 @@ def list_companies(
 ):
 
     companies = db.scalars(
-        select(Company)
-        .join(
-            Membership,
-            Membership.tenant_id == Company.tenant_id
-        )
-        .join(
-            Tenant,
-            Tenant.id == Company.tenant_id
-        )
-        .where(
-            Membership.user_id == current_user.id,
-            Tenant.is_active.is_(True)
-        )
+        accessible_companies(current_user.id)
         .order_by(Company.created_at.desc())
     ).all()
 
@@ -197,13 +109,14 @@ def get_company(
     db: Session = Depends(get_db)
 ):
 
-    company = get_accessible_company(
+    access = get_company_access(
         company_id,
         current_user,
-        db
+        db,
+        require_active_company=False
     )
 
-    return company
+    return access.company
 
 
 # Atualiza os dados de uma empresa.
@@ -218,19 +131,14 @@ def update_company(
     db: Session = Depends(get_db)
 ):
 
-    company = get_accessible_company(
+    # Somente owner e admin alteram empresas.
+    company = get_company_access(
         company_id,
         current_user,
-        db
-    )
-
-    membership = get_membership(
-        company.tenant_id,
-        current_user,
-        db
-    )
-
-    require_company_admin(membership)
+        db,
+        min_role=Role.admin,
+        require_active_company=False
+    ).company
 
     update_data = data.model_dump(
         exclude_unset=True
@@ -267,19 +175,14 @@ def deactivate_company(
     db: Session = Depends(get_db)
 ):
 
-    company = get_accessible_company(
+    # Somente owner e admin alteram empresas.
+    company = get_company_access(
         company_id,
         current_user,
-        db
-    )
-
-    membership = get_membership(
-        company.tenant_id,
-        current_user,
-        db
-    )
-
-    require_company_admin(membership)
+        db,
+        min_role=Role.admin,
+        require_active_company=False
+    ).company
 
     if not company.is_active:
         raise HTTPException(

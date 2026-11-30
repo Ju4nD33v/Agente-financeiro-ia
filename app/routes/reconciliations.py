@@ -4,9 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.security import get_current_user
 from app.models import (
-    User,
     Reconciliation,
     ReconciliationMatch,
     ReconciliationMatchItem,
@@ -21,7 +19,7 @@ from app.schemas import (
     ReconciliationMatchOut,
     ReconciliationMatchReviewOut,
 )
-from app.routes.transactions import get_company_for_read
+from app.permissions import CompanyAccess, company_member
 from app.services.reconciliation_engine import execute_reconciliation
 
 
@@ -38,14 +36,13 @@ router = APIRouter(
 )
 def create_reconciliation(
     data: ReconciliationCreateIn,
-    company_id=Depends(get_company_for_read),
-    current_user: User = Depends(get_current_user),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
     return execute_reconciliation(
         db=db,
-        company_id=company_id,
-        user_id=current_user.id,
+        company_id=access.company_id,
+        user_id=access.user.id,
         bank_document_id=data.bank_document_id,
         accounting_document_id=data.accounting_document_id,
     )
@@ -57,9 +54,11 @@ def create_reconciliation(
 )
 def list_reconciliation_matches(
     reconciliation_id: UUID,
-    company_id=Depends(get_company_for_read),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
+    company_id = access.company_id
+
     reconciliation = (
         db.query(Reconciliation)
         .filter(
@@ -202,13 +201,13 @@ def update_suggestion_status(
 def approve_suggestion(
     reconciliation_id: UUID,
     match_id: UUID,
-    company_id=Depends(get_company_for_read),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
     return update_suggestion_status(
         reconciliation_id=reconciliation_id,
         match_id=match_id,
-        company_id=company_id,
+        company_id=access.company_id,
         new_status=MatchStatus.approved,
         db=db,
     )
@@ -221,13 +220,13 @@ def approve_suggestion(
 def reject_suggestion(
     reconciliation_id: UUID,
     match_id: UUID,
-    company_id=Depends(get_company_for_read),
+    access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
     return update_suggestion_status(
         reconciliation_id=reconciliation_id,
         match_id=match_id,
-        company_id=company_id,
+        company_id=access.company_id,
         new_status=MatchStatus.rejected,
         db=db,
     )
