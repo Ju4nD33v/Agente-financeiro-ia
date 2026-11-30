@@ -10,18 +10,36 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
     func,
+    text,
     true
 )
 
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.database import Base
+
+
+# Organizacao das tabelas de dados: vem da sessao (app/tenant_context.py).
+# Sem organizacao definida o valor e nulo e o insert falha.
+TENANT_FROM_SESSION = text(
+    "(NULLIF(current_setting('app.tenant_id', true), ''))::uuid"
+)
+
+
+def tenant_column():
+    return Column(
+        UUID(as_uuid=True),
+        nullable=False,
+        server_default=TENANT_FROM_SESSION,
+        index=True,
+    )
 
 
 
@@ -216,6 +234,12 @@ class Company(Base):
             "cnpj",
             name="uq_company_tenant_cnpj"
         ),
+        # Alvo das chaves estrangeiras compostas (empresa + organizacao).
+        UniqueConstraint(
+            "id",
+            "tenant_id",
+            name="uq_companies_id_tenant"
+        ),
     )
 
     id = Column(
@@ -292,6 +316,7 @@ class Document(Base):
     __tablename__ = "documents"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = tenant_column()
     company_id = Column(UUID(as_uuid=True),ForeignKey("companies.id",name="fk_documents_company_id_companies",ondelete="CASCADE"),nullable=False,index=True)
     original_name = Column(String(255), nullable=False)
     extension = Column(String(10), nullable=False)
@@ -319,6 +344,14 @@ class Document(Base):
             "file_hash",
             unique=True,
         ),
+        UniqueConstraint("id", "tenant_id", name="uq_documents_id_tenant"),
+        # A empresa precisa ser da mesma organizacao do documento.
+        ForeignKeyConstraint(
+            ["company_id", "tenant_id"],
+            ["companies.id", "companies.tenant_id"],
+            name="fk_documents_company_tenant",
+            ondelete="CASCADE",
+        ),
     )
 
 class Transaction(Base):
@@ -330,6 +363,8 @@ class Transaction(Base):
         primary_key=True,
         default=uuid.uuid4
     )
+
+    tenant_id = tenant_column()
 
     document_id = Column(
         UUID(as_uuid=True),
@@ -377,6 +412,13 @@ class Transaction(Base):
             "document_id",
             "transaction_date"
         ),
+        UniqueConstraint("id", "tenant_id", name="uq_transactions_id_tenant"),
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_transactions_document_tenant",
+            ondelete="CASCADE",
+        ),
     )
 
 class Reconciliation(Base):
@@ -388,6 +430,8 @@ class Reconciliation(Base):
         primary_key=True,
         default=uuid.uuid4
     )
+
+    tenant_id = tenant_column()
 
     company_id = Column(
         UUID(as_uuid=True),
@@ -429,6 +473,13 @@ class Reconciliation(Base):
             "company_id",
             "created_at"
         ),
+        UniqueConstraint("id", "tenant_id", name="uq_reconciliations_id_tenant"),
+        ForeignKeyConstraint(
+            ["company_id", "tenant_id"],
+            ["companies.id", "companies.tenant_id"],
+            name="fk_reconciliations_company_tenant",
+            ondelete="CASCADE",
+        ),
     )
 
 
@@ -441,6 +492,8 @@ class ReconciliationMatch(Base):
         primary_key=True,
         default=uuid.uuid4
     )
+
+    tenant_id = tenant_column()
 
     reconciliation_id = Column(
         UUID(as_uuid=True),
@@ -497,6 +550,15 @@ class ReconciliationMatch(Base):
             "reconciliation_id",
             "status"
         ),
+        UniqueConstraint(
+            "id", "tenant_id", name="uq_reconciliation_matches_id_tenant"
+        ),
+        ForeignKeyConstraint(
+            ["reconciliation_id", "tenant_id"],
+            ["reconciliations.id", "reconciliations.tenant_id"],
+            name="fk_matches_reconciliation_tenant",
+            ondelete="CASCADE",
+        ),
     )
 
 
@@ -509,6 +571,8 @@ class ReconciliationMatchItem(Base):
         primary_key=True,
         default=uuid.uuid4
     )
+
+    tenant_id = tenant_column()
 
     reconciliation_id = Column(
         UUID(as_uuid=True),
@@ -543,6 +607,24 @@ class ReconciliationMatchItem(Base):
         Index(
             "ix_reconciliation_match_items_match",
             "match_id"
+        ),
+        ForeignKeyConstraint(
+            ["reconciliation_id", "tenant_id"],
+            ["reconciliations.id", "reconciliations.tenant_id"],
+            name="fk_match_items_reconciliation_tenant",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["match_id", "tenant_id"],
+            ["reconciliation_matches.id", "reconciliation_matches.tenant_id"],
+            name="fk_match_items_match_tenant",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["transaction_id", "tenant_id"],
+            ["transactions.id", "transactions.tenant_id"],
+            name="fk_match_items_transaction_tenant",
+            ondelete="CASCADE",
         ),
     )
 
