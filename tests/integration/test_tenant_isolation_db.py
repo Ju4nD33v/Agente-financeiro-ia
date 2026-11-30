@@ -22,6 +22,17 @@ RLS_TABLES = [
     "reconciliations",
     "reconciliation_matches",
     "reconciliation_match_items",
+    "bank_accounts",
+    "document_processing_runs",
+]
+
+# Tabelas que o cenario two_tenants preenche.
+POPULATED_BY_SCENARIO = [
+    "documents",
+    "transactions",
+    "reconciliations",
+    "reconciliation_matches",
+    "reconciliation_match_items",
 ]
 
 # Tabelas com tenant_id que, de proposito, nao usam RLS.
@@ -117,7 +128,11 @@ def test_each_tenant_sees_only_own_rows(db, two_tenants):
         for table in RLS_TABLES
     }
 
-    assert all(ids == {first.tenant.id} for ids in tenant_ids.values()), tenant_ids
+    # Nenhuma tabela mostra linhas de outra organizacao...
+    assert all(ids <= {first.tenant.id} for ids in tenant_ids.values()), tenant_ids
+    # ...e as que o cenario preenche mostram as da propria.
+    populated = {table for table, ids in tenant_ids.items() if ids}
+    assert populated >= set(POPULATED_BY_SCENARIO), tenant_ids
     assert count(db, "documents") == 2
     assert count(db, "transactions") == 2
 

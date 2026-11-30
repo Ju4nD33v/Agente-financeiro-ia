@@ -312,6 +312,89 @@ class MatchStatus(str, PyEnum):
     approved = "approved"
     rejected = "rejected"
 
+class BankAccountType(str, PyEnum):
+    checking = "checking"        # conta corrente
+    savings = "savings"          # poupanca
+    payment = "payment"          # conta de pagamento
+    investment = "investment"    # conta investimento
+
+
+class BankAccount(Base):
+    """Conta bancaria de uma empresa (extratos sao vinculados a ela)."""
+
+    __tablename__ = "bank_accounts"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = tenant_column()
+    company_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    # Codigo COMPE de 3 digitos (ex.: 001, 341, 260).
+    bank_code = Column(String(3), nullable=False)
+    bank_name = Column(String(100), nullable=True)
+    branch = Column(String(10), nullable=False)
+    account_number = Column(String(20), nullable=False)
+    account_type = Column(
+        Enum(BankAccountType, name="bank_account_type"),
+        nullable=False,
+        default=BankAccountType.checking,
+    )
+    nickname = Column(String(100), nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id", "bank_code", "branch", "account_number",
+            name="uq_bank_accounts_company_account",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_bank_accounts_id_tenant"),
+        ForeignKeyConstraint(
+            ["company_id", "tenant_id"],
+            ["companies.id", "companies.tenant_id"],
+            name="fk_bank_accounts_company_tenant",
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class ProcessingRunStatus(str, PyEnum):
+    succeeded = "succeeded"
+    failed = "failed"
+
+
+class DocumentProcessingRun(Base):
+    """Cada tentativa de processar um documento (sucesso ou falha)."""
+
+    __tablename__ = "document_processing_runs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = tenant_column()
+    document_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    triggered_by = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    parser = Column(String(50), nullable=False)
+    status = Column(
+        Enum(ProcessingRunStatus, name="processing_run_status"),
+        nullable=False,
+    )
+    # Mensagem segura para o usuario (sem detalhes internos).
+    error_message = Column(String(1000), nullable=True)
+    transactions_imported = Column(Integer, nullable=False, default=0)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    finished_at = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_processing_runs_document_tenant",
+            ondelete="CASCADE",
+        ),
+    )
+
+
 class Document(Base):
     __tablename__ = "documents"
 
@@ -330,6 +413,14 @@ class Document(Base):
         nullable=False,
         default=DocumentStatus.received,
     )
+    # Somente extratos (source=bank).
+    bank_account_id = Column(UUID(as_uuid=True), nullable=True, index=True)
+    # Informado no envio ou calculado pelas transacoes extraidas.
+    period_start = Column(Date, nullable=True)
+    period_end = Column(Date, nullable=True)
+    processed_at = Column(DateTime(timezone=True), nullable=True)
+    # Ultimo erro de processamento (mensagem segura para o usuario).
+    processing_error = Column(String(1000), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -351,6 +442,15 @@ class Document(Base):
             ["companies.id", "companies.tenant_id"],
             name="fk_documents_company_tenant",
             ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["bank_account_id", "tenant_id"],
+            ["bank_accounts.id", "bank_accounts.tenant_id"],
+            name="fk_documents_bank_account_tenant",
+        ),
+        CheckConstraint(
+            "period_start IS NULL OR period_end IS NULL OR period_start <= period_end",
+            name="ck_documents_period",
         ),
     )
 
@@ -461,6 +561,13 @@ class Reconciliation(Base):
         nullable=True
     )
 
+    # Documentos, conta e periodo conciliados.
+    bank_document_id = Column(UUID(as_uuid=True), nullable=True, index=True)
+    accounting_document_id = Column(UUID(as_uuid=True), nullable=True)
+    bank_account_id = Column(UUID(as_uuid=True), nullable=True, index=True)
+    period_start = Column(Date, nullable=True)
+    period_end = Column(Date, nullable=True)
+
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -474,6 +581,21 @@ class Reconciliation(Base):
             "created_at"
         ),
         UniqueConstraint("id", "tenant_id", name="uq_reconciliations_id_tenant"),
+        ForeignKeyConstraint(
+            ["bank_document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_reconciliations_bank_document_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["accounting_document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_reconciliations_accounting_document_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["bank_account_id", "tenant_id"],
+            ["bank_accounts.id", "bank_accounts.tenant_id"],
+            name="fk_reconciliations_bank_account_tenant",
+        ),
         ForeignKeyConstraint(
             ["company_id", "tenant_id"],
             ["companies.id", "companies.tenant_id"],
