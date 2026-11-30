@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest==8.4.2
+# Cliente HTTP recomendado pelo TestClient do Starlette.
+httpx2==2.16.0

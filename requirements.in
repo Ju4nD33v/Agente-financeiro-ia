@@ -1,0 +1,21 @@
+# Dependencias diretas da aplicacao.
+# requirements.txt e gerado a partir deste arquivo (versoes travadas):
+#   python -m venv /tmp/lock && /tmp/lock/bin/pip install -r requirements.in \
+#   && /tmp/lock/bin/pip freeze > requirements.txt
+
+fastapi==0.162.2
+uvicorn[standard]==0.54.0
+SQLAlchemy==2.1.8
+alembic==1.20.1
+psycopg2-binary==2.9.13
+pydantic==2.14.3
+pydantic-settings==2.16.2
+email-validator==2.3.0
+python-multipart==0.0.33
+pwdlib[argon2]==0.3.1
+PyJWT==2.15.1
+httpx==0.28.1
+defusedxml==0.7.1
+python-dotenv==1.2.4
+sentry-sdk[fastapi]==2.74.0
+slowapi==0.1.10
