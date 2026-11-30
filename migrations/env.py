@@ -66,6 +66,14 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
+    # Permite que os testes de integracao apliquem as migrations
+    # em outro banco, passando a conexao em config.attributes.
+    external_connection = config.attributes.get("connection")
+
+    if external_connection is not None:
+        _run_with_connection(external_connection)
+        return
+
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
@@ -73,14 +81,18 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            compare_type=True
-        )
+        _run_with_connection(connection)
 
-        with context.begin_transaction():
-            context.run_migrations()
+
+def _run_with_connection(connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True
+    )
+
+    with context.begin_transaction():
+        context.run_migrations()
 
 
 if context.is_offline_mode():
