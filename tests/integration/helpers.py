@@ -120,3 +120,40 @@ def expired_token(user):
         JWT_SECRET_KEY,
         algorithm=JWT_ALGORITHM,
     )
+
+
+def csv_bytes(rows: list[tuple[str, str, str]]) -> bytes:
+    """Monta um CSV no formato aceito pelo parser (data, descricao, valor)."""
+    lines = ["data,descricao,valor"]
+    lines += [f"{date},{description},{amount}" for date, description, amount in rows]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def upload(client, account, content, filename="extrato.csv",
+           source="bank", company=None):
+    return client.post(
+        "/documents/upload",
+        headers=account.company_headers(company),
+        data={"source": source},
+        files={"file": (filename, content, "application/octet-stream")},
+    )
+
+
+def upload_and_process(client, account, rows, source="bank", company=None):
+    response = upload(
+        client,
+        account,
+        csv_bytes(rows),
+        filename=f"{source}-{uuid.uuid4().hex[:6]}.csv",
+        source=source,
+        company=company,
+    )
+    assert response.status_code == 201, response.text
+    document_id = response.json()["id"]
+
+    processed = client.post(
+        f"/documents/{document_id}/process",
+        headers=account.company_headers(company),
+    )
+    assert processed.status_code == 200, processed.text
+    return document_id
