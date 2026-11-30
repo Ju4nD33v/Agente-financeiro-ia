@@ -9,6 +9,7 @@ from fastapi import (
     HTTPException,
     UploadFile
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from urllib.parse import quote
@@ -144,6 +145,20 @@ async def upload_document(
         db.add(document)
         db.commit()
         db.refresh(document)
+    except IntegrityError as error:
+        db.rollback()
+        storage.delete(storage_key)
+
+        # Outro upload do mesmo arquivo terminou primeiro.
+        if "uq_documents_company_hash" in str(error.orig):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Este documento já foi enviado anteriormente.",
+                },
+            )
+
+        raise HTTPException(status_code=500, detail="Erro ao registrar documento.")
     except Exception:
         db.rollback()
         storage.delete(storage_key)
