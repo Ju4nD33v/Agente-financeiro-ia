@@ -30,6 +30,7 @@ from app.models import (
     User,
 )
 from app.security import get_current_user
+from app.tenant_context import set_tenant
 
 
 Role = MembershipRole
@@ -134,6 +135,9 @@ def get_company_access(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Seu perfil não permite esta operação.",
         )
+
+    # A partir daqui o banco so enxerga dados desta organizacao.
+    set_tenant(db, company.tenant_id)
 
     return CompanyAccess(company=company, membership=membership, user=user)
 
