@@ -4,19 +4,12 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy.exc import OperationalError
 
-from app.config import Settings
 from app.database import get_db
 from app.main import app
 from app.observability import _scrub_event, init_sentry
 
 
-def settings(**overrides):
-    return Settings(
-        _env_file=None,
-        database_url="postgresql+psycopg2://app:x@localhost/db",
-        jwt_secret_key="x" * 48,
-        **overrides,
-    )
+from tests.settings_factory import make_settings as settings
 
 
 # ---------- prontidao ----------

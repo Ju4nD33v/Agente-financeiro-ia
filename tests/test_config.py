@@ -1,18 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.config import Settings
-
-
-BASE = {
-    "database_url": "postgresql+psycopg2://app:x@localhost/db",
-    "jwt_secret_key": "x" * 48,
-}
-
-
-def make(**overrides):
-    # _env_file=None: nao le o .env local; so os valores informados.
-    return Settings(_env_file=None, **{**BASE, **overrides})
+from tests.settings_factory import make_settings as make
 
 
 def test_minimal_valid_settings():

@@ -1,18 +1,12 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
+from tests.settings_factory import make_settings
 from app.main import create_app
 
 
 def build(**overrides):
-    settings = Settings(
-        _env_file=None,
-        database_url="postgresql+psycopg2://app:x@localhost/db",
-        jwt_secret_key="x" * 48,
-        log_format="text",
-        **overrides,
-    )
+    settings = make_settings(log_format="text", **overrides)
     return TestClient(create_app(settings))
 
 
