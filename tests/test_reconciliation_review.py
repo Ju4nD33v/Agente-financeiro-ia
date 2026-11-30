@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -18,6 +19,12 @@ class TestReconciliationReview(unittest.TestCase):
         self.db = MagicMock()
 
         self.company_id = uuid4()
+        self.user_id = uuid4()
+        self.access = SimpleNamespace(
+            company_id=self.company_id,
+            company=SimpleNamespace(id=self.company_id, tenant_id=uuid4()),
+            user=SimpleNamespace(id=self.user_id),
+        )
         self.reconciliation_id = uuid4()
         self.match_id = uuid4()
 
@@ -49,7 +56,7 @@ class TestReconciliationReview(unittest.TestCase):
         return update_suggestion_status(
             reconciliation_id=self.reconciliation_id,
             match_id=self.match_id,
-            company_id=self.company_id,
+            access=self.access,
             new_status=new_status,
             db=self.db,
         )
@@ -58,6 +65,8 @@ class TestReconciliationReview(unittest.TestCase):
         result = self.review(MatchStatus.approved)
 
         self.assertEqual(result.status, MatchStatus.approved)
+        self.assertEqual(result.reviewed_by, self.user_id)
+        self.assertIsNotNone(result.reviewed_at)
         self.db.commit.assert_called_once()
         self.db.refresh.assert_called_once_with(self.match)
 

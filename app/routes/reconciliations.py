@@ -1,8 +1,10 @@
 
+from datetime import datetime, timezone
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.audit import record_event
 from app.database import get_db
 from app.models import (
     Reconciliation,
@@ -18,6 +20,7 @@ from app.schemas import (
     ReconciliationOut,
     ReconciliationMatchOut,
     ReconciliationMatchReviewOut,
+    ReviewDecisionIn,
 )
 from app.permissions import CompanyAccess, company_member
 from app.services.reconciliation_engine import execute_reconciliation
@@ -43,6 +46,7 @@ def create_reconciliation(
         db=db,
         company_id=access.company_id,
         user_id=access.user.id,
+        tenant_id=access.company.tenant_id,
         bank_document_id=data.bank_document_id,
         accounting_document_id=data.accounting_document_id,
     )
@@ -136,6 +140,9 @@ def list_reconciliation_matches(
             "confidence": match.confidence,
             "rule": match.rule,
             "explanation": match.explanation,
+            "reviewed_by": match.reviewed_by,
+            "reviewed_at": match.reviewed_at,
+            "review_note": match.review_note,
             **grouped[match.id],
         }
         for match in matches
@@ -145,10 +152,13 @@ def list_reconciliation_matches(
 def update_suggestion_status(
     reconciliation_id: UUID,
     match_id: UUID,
-    company_id: UUID,
+    access: CompanyAccess,
     new_status: MatchStatus,
     db: Session,
+    note: str | None = None,
 ):
+    company_id = access.company_id
+
     reconciliation = (
         db.query(Reconciliation)
         .filter(
@@ -187,6 +197,24 @@ def update_suggestion_status(
         )
 
     match.status = new_status
+    match.reviewed_by = access.user.id
+    match.reviewed_at = datetime.now(timezone.utc)
+    match.review_note = note
+
+    record_event(
+        db,
+        action=f"match.{new_status.value}",
+        actor_user_id=access.user.id,
+        tenant_id=access.company.tenant_id,
+        company_id=company_id,
+        entity_type="reconciliation_match",
+        entity_id=match.id,
+        details={
+            "reconciliation_id": reconciliation_id,
+            "previous_status": MatchStatus.suggested.value,
+            "note": note,
+        },
+    )
 
     db.commit()
     db.refresh(match)
@@ -201,15 +229,17 @@ def update_suggestion_status(
 def approve_suggestion(
     reconciliation_id: UUID,
     match_id: UUID,
+    data: ReviewDecisionIn | None = None,
     access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
     return update_suggestion_status(
         reconciliation_id=reconciliation_id,
         match_id=match_id,
-        company_id=access.company_id,
+        access=access,
         new_status=MatchStatus.approved,
         db=db,
+        note=data.note if data else None,
     )
 
 
@@ -220,13 +250,15 @@ def approve_suggestion(
 def reject_suggestion(
     reconciliation_id: UUID,
     match_id: UUID,
+    data: ReviewDecisionIn | None = None,
     access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
     return update_suggestion_status(
         reconciliation_id=reconciliation_id,
         match_id=match_id,
-        company_id=access.company_id,
+        access=access,
         new_status=MatchStatus.rejected,
         db=db,
+        note=data.note if data else None,
     )

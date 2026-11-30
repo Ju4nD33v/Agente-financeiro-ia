@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.audit import changes, record_event
 from app.database import get_db
 from app.models import Company, Membership, MembershipCompany, User
 from app.permissions import Role, get_tenant_membership
@@ -57,6 +58,20 @@ def _member_rows(db: Session, tenant_id: uuid.UUID, membership_id=None):
     ]
 
 
+def _access_snapshot(db: Session, membership: Membership) -> dict:
+    company_ids = db.scalars(
+        select(MembershipCompany.company_id).where(
+            MembershipCompany.membership_id == membership.id
+        )
+    ).all()
+
+    return {
+        "role": membership.role,
+        "all_companies": membership.all_companies,
+        "company_ids": sorted(str(item) for item in company_ids),
+    }
+
+
 @router.get(
     "/{tenant_id}/members",
     response_model=list[MemberOut],
@@ -103,6 +118,8 @@ def update_member(
         )
 
     actor_is_owner = actor.role == Role.owner.value
+
+    before = _access_snapshot(db, target)
 
     # Admin nao altera owners nem promove alguem a owner.
     if not actor_is_owner and (
@@ -164,6 +181,23 @@ def update_member(
             MembershipCompany(membership_id=target.id, company_id=company_id)
             for company_id in company_ids
         )
+
+    db.flush()
+
+    after = _access_snapshot(db, target)
+
+    record_event(
+        db,
+        action="member.updated",
+        actor_user_id=current_user.id,
+        tenant_id=tenant_id,
+        entity_type="membership",
+        entity_id=target.id,
+        details={
+            "user_id": target.user_id,
+            "changes": changes(before, after),
+        },
+    )
 
     db.commit()
 

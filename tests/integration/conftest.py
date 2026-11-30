@@ -13,6 +13,7 @@ Os testes usam um PostgreSQL real, em um banco separado
 
 import os
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ from app.database import DATABASE_URL, get_db
 from app.main import app
 from app.routes import documents as documents_routes
 from app.storage import LocalStorage
-from tests.integration.helpers import Factory
+from tests.integration.helpers import Factory, upload_and_process
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -154,3 +155,67 @@ def client(db):
 @pytest.fixture
 def factory(db):
     return Factory(db)
+
+
+# ---------- conciliacao com sugestoes da IA ----------
+
+# Pares que as regras deterministicas nao conciliam (datas distantes
+# e descricoes diferentes) e que a IA sugere.
+SUGGESTION_BANK = [
+    ("2026-11-10", "PIX ENVIADO JOAO", "-800.00"),
+    ("2026-11-14", "TED ACME", "-300.00"),
+]
+
+SUGGESTION_ACCOUNTING = [
+    ("2026-11-13", "Pagamento Joao servicos", "-800.00"),
+    ("2026-11-17", "NF 99 fornecedor ACME", "-300.00"),
+]
+
+
+def fake_openai(**kwargs):
+    """Substitui somente a chamada HTTP: pareia pelo mesmo valor."""
+    suggestions = []
+    for bank in kwargs["bank_transactions"]:
+        for accounting in kwargs["accounting_transactions"]:
+            if bank.amount == accounting.amount:
+                suggestions.append({
+                    "bank_transaction_id": bank.id,
+                    "accounting_transaction_id": accounting.id,
+                    "confidence": Decimal("85.00"),
+                    "explanation": "Mesmo valor e favorecido compativel.",
+                })
+    return suggestions
+
+
+@pytest.fixture
+def suggested_run(client, monkeypatch):
+    """Executa uma conciliacao real cujo resultado tem 2 sugestoes da IA."""
+
+    def _run(account):
+        monkeypatch.setenv("AI_RECONCILIATION_ENABLED", "true")
+        monkeypatch.setenv("OPENAI_API_KEY", "nao-usada-no-teste")
+        monkeypatch.setenv("OPENAI_MODEL", "nao-usado-no-teste")
+        monkeypatch.setattr(
+            "app.services.reconciliation_engine.request_ai_suggestions",
+            fake_openai,
+        )
+
+        bank = upload_and_process(client, account, SUGGESTION_BANK)
+        accounting = upload_and_process(
+            client, account, SUGGESTION_ACCOUNTING, source="accounting"
+        )
+        body = client.post(
+            "/reconciliations/",
+            headers=account.company_headers(),
+            json={"bank_document_id": bank, "accounting_document_id": accounting},
+        ).json()
+        assert body["suggested_matches"] == 2
+
+        matches = client.get(
+            f"/reconciliations/{body['id']}/matches",
+            headers=account.company_headers(),
+        ).json()
+        suggested = [m["id"] for m in matches if m["status"] == "suggested"]
+        return body["id"], suggested
+
+    return _run

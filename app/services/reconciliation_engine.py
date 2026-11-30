@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.audit import record_event
 from app.models import (
     Document,
     DocumentSource,
@@ -380,6 +381,7 @@ def execute_reconciliation(
     user_id: UUID,
     bank_document_id: UUID,
     accounting_document_id: UUID,
+    tenant_id: UUID | None = None,
 ):
     # 1. Validar documentos diferentes.
 
@@ -658,6 +660,26 @@ def execute_reconciliation(
 
         reconciliation.status = ReconciliationStatus.completed
         reconciliation.finished_at = datetime.now(timezone.utc)
+
+        record_event(
+            db,
+            action="reconciliation.executed",
+            actor_user_id=user_id,
+            tenant_id=tenant_id,
+            company_id=company_id,
+            entity_type="reconciliation",
+            entity_id=reconciliation.id,
+            details={
+                "bank_document_id": bank_document_id,
+                "accounting_document_id": accounting_document_id,
+                "exact": exact_matches,
+                "probable": probable_matches,
+                "divergent": divergent_matches,
+                "duplicate": duplicate_matches,
+                "suggested": suggested_matches,
+                "unmatched": unmatched_transactions,
+            },
+        )
 
         db.commit()
         db.refresh(reconciliation)

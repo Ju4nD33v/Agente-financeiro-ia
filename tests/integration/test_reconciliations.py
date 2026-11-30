@@ -50,66 +50,6 @@ def run(client, account, bank_id, accounting_id, company=None):
     )
 
 
-# Pares que as regras deterministicas nao conciliam (datas distantes
-# e descricoes diferentes) e que a IA sugere.
-SUGGESTION_BANK = [
-    ("2026-11-10", "PIX ENVIADO JOAO", "-800.00"),
-    ("2026-11-14", "TED ACME", "-300.00"),
-]
-
-SUGGESTION_ACCOUNTING = [
-    ("2026-11-13", "Pagamento Joao servicos", "-800.00"),
-    ("2026-11-17", "NF 99 fornecedor ACME", "-300.00"),
-]
-
-
-def fake_openai(**kwargs):
-    """Substitui somente a chamada HTTP: pareia pelo mesmo valor."""
-    suggestions = []
-    for bank in kwargs["bank_transactions"]:
-        for accounting in kwargs["accounting_transactions"]:
-            if bank.amount == accounting.amount:
-                suggestions.append({
-                    "bank_transaction_id": bank.id,
-                    "accounting_transaction_id": accounting.id,
-                    "confidence": Decimal("85.00"),
-                    "explanation": "Mesmo valor e favorecido compativel.",
-                })
-    return suggestions
-
-
-@pytest.fixture
-def suggested_run(client, monkeypatch):
-    """Executa uma conciliacao real cujo resultado tem 2 sugestoes da IA."""
-
-    def _run(account):
-        monkeypatch.setenv("AI_RECONCILIATION_ENABLED", "true")
-        monkeypatch.setenv("OPENAI_API_KEY", "nao-usada-no-teste")
-        monkeypatch.setenv("OPENAI_MODEL", "nao-usado-no-teste")
-        monkeypatch.setattr(
-            "app.services.reconciliation_engine.request_ai_suggestions",
-            fake_openai,
-        )
-
-        documents = prepare(
-            client,
-            account,
-            bank=SUGGESTION_BANK,
-            accounting=SUGGESTION_ACCOUNTING,
-        )
-        body = run(client, account, *documents).json()
-        assert body["suggested_matches"] == 2
-
-        matches = client.get(
-            f"/reconciliations/{body['id']}/matches",
-            headers=account.company_headers(),
-        ).json()
-        suggested = [m["id"] for m in matches if m["status"] == "suggested"]
-        return body["id"], suggested
-
-    return _run
-
-
 # ---------- execucao ----------
 
 def test_full_reconciliation_classifies_every_case(client, factory, db):
@@ -389,10 +329,6 @@ def test_probable_match_can_be_approved(client, factory):
     assert response.status_code == 200
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P7: a decisao humana nao registra quem revisou",
-)
 def test_review_records_reviewer(client, factory, db, suggested_run):
     account = factory.account()
     reconciliation_id, (match_id, _) = suggested_run(account)
