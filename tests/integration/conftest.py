@@ -34,13 +34,13 @@ from tests.integration.helpers import Factory, upload_and_process
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _test_database_url():
-    explicit = os.getenv("TEST_DATABASE_URL")
+def _as_test_database(raw_url, explicit_env):
+    explicit = os.getenv(explicit_env)
 
     if explicit:
         url = make_url(explicit)
     else:
-        base = make_url(DATABASE_URL)
+        base = make_url(raw_url)
         url = base.set(database=f"{base.database}_test")
 
     # Protecao: nunca recriar o schema de um banco que nao seja de teste.
@@ -53,6 +53,25 @@ def _test_database_url():
     return url
 
 
+def _test_database_urls():
+    """
+    (url do dono, url da aplicacao) no banco de testes.
+
+    O dono cria o banco e aplica as migrations. Os testes usam o
+    usuario restrito da aplicacao, para que o Row-Level Security valha.
+    """
+    app_url = _as_test_database(DATABASE_URL, "TEST_DATABASE_URL")
+    owner_url = _as_test_database(
+        os.getenv("MIGRATION_DATABASE_URL") or DATABASE_URL,
+        "TEST_MIGRATION_DATABASE_URL",
+    )
+
+    if app_url.database != owner_url.database:
+        raise RuntimeError("Usuario dono e aplicacao apontam para bancos diferentes.")
+
+    return owner_url, app_url
+
+
 def pytest_collection_modifyitems(config, items):
     integration_dir = Path(__file__).parent
 
@@ -62,30 +81,30 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture(scope="session")
-def engine():
-    url = _test_database_url()
+def owner_engine():
+    owner_url, _ = _test_database_urls()
 
     # Cria o banco de teste se ainda nao existir.
     admin_engine = create_engine(
-        url.set(database="postgres"),
+        owner_url.set(database="postgres"),
         isolation_level="AUTOCOMMIT",
     )
 
     with admin_engine.connect() as connection:
         exists = connection.scalar(
             text("SELECT 1 FROM pg_database WHERE datname = :name"),
-            {"name": url.database},
+            {"name": owner_url.database},
         )
 
         if not exists:
-            if not re.fullmatch(r"[A-Za-z0-9_]+", url.database):
+            if not re.fullmatch(r"[A-Za-z0-9_]+", owner_url.database):
                 raise RuntimeError("Nome do banco de teste invalido.")
 
-            connection.execute(text(f'CREATE DATABASE "{url.database}"'))
+            connection.execute(text(f'CREATE DATABASE "{owner_url.database}"'))
 
     admin_engine.dispose()
 
-    test_engine = create_engine(url, pool_pre_ping=True)
+    test_engine = create_engine(owner_url, pool_pre_ping=True)
 
     # Recria o schema do zero e aplica todas as migrations.
     with test_engine.begin() as connection:
@@ -105,6 +124,29 @@ def engine():
     yield test_engine
 
     test_engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def engine(owner_engine):
+    """Conexoes com o usuario da aplicacao (sujeito ao RLS)."""
+
+    _, app_url = _test_database_urls()
+    app_engine = create_engine(app_url, pool_pre_ping=True)
+
+    with app_engine.connect() as connection:
+        privileged = connection.scalar(text(
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+        ))
+
+    if privileged:
+        raise RuntimeError(
+            "Os testes precisam do usuario restrito da aplicacao (DATABASE_URL), "
+            "nao de um superusuario: o Row-Level Security seria ignorado."
+        )
+
+    yield app_engine
+
+    app_engine.dispose()
 
 
 @pytest.fixture

@@ -18,12 +18,16 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
+import os
+
 from app.database import Base, DATABASE_URL
 from app import models
 
 config.set_main_option(
     "sqlalchemy.url",
-    DATABASE_URL.replace("%", "%%")
+    # Migrations usam o usuario dono das tabelas; a aplicacao usa um
+    # usuario restrito (sujeito ao Row-Level Security).
+    (os.getenv("MIGRATION_DATABASE_URL") or DATABASE_URL).replace("%", "%%")
 )
 
 target_metadata = Base.metadata
