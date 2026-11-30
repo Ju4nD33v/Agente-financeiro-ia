@@ -539,3 +539,18 @@ class BankAccountOut(BaseModel):
     nickname: str | None
     is_active: bool
     created_at: datetime
+
+
+class ProcessingRunOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    document_id: UUID
+    triggered_by: UUID | None
+    parser: str
+    status: str
+    error_message: str | None
+    transactions_imported: int
+    started_at: datetime
+    finished_at: datetime

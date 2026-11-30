@@ -291,10 +291,6 @@ def test_process_invalid_csv_is_rejected_without_transactions(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P4 do roadmap: erro de processamento nao e registrado no documento",
-)
 def test_failed_processing_marks_document_as_error(client, factory, db):
     account = factory.account()
     content = csv_bytes([("data-ruim", "x", "1.00")])

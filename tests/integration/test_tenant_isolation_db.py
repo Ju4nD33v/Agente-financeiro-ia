@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.tenant_context import set_tenant
-from tests.integration.helpers import make_cnpj, upload_and_process
+from tests.integration.helpers import create_bank_account, make_cnpj, upload_and_process
 
 
 RLS_TABLES = [
@@ -33,6 +33,8 @@ POPULATED_BY_SCENARIO = [
     "reconciliations",
     "reconciliation_matches",
     "reconciliation_match_items",
+    "bank_accounts",
+    "document_processing_runs",
 ]
 
 # Tabelas com tenant_id que, de proposito, nao usam RLS.
@@ -52,6 +54,7 @@ def two_tenants(client, factory):
     accounts = []
     for _ in range(2):
         account = factory.account()
+        create_bank_account(client, account)
         bank = upload_and_process(
             client, account, [("2026-11-01", f"Pix {uuid.uuid4()}", "10.00")]
         )
