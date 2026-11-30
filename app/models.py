@@ -19,7 +19,7 @@ from sqlalchemy import (
     true
 )
 
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.database import Base
 
@@ -468,6 +468,23 @@ class ReconciliationMatch(Base):
         nullable=True
     )
 
+    # Decisao humana (aprovacao/rejeicao).
+    reviewed_by = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True
+    )
+
+    reviewed_at = Column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    review_note = Column(
+        String(1000),
+        nullable=True
+    )
+
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -527,4 +544,52 @@ class ReconciliationMatchItem(Base):
             "ix_reconciliation_match_items_match",
             "match_id"
         ),
+    )
+
+class AuditLog(Base):
+    """
+    Registro de auditoria, somente inclusao.
+
+    Nao possui chaves estrangeiras: o historico precisa sobreviver
+    a exclusao de usuarios, empresas e organizacoes. Um gatilho no
+    banco impede UPDATE e DELETE.
+    """
+
+    __tablename__ = "audit_logs"
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    # Nulo para eventos sem organizacao (ex.: falha de login).
+    tenant_id = Column(UUID(as_uuid=True), nullable=True)
+
+    company_id = Column(UUID(as_uuid=True), nullable=True)
+
+    actor_user_id = Column(UUID(as_uuid=True), nullable=True)
+
+    action = Column(String(100), nullable=False)
+
+    entity_type = Column(String(50), nullable=True)
+
+    entity_id = Column(UUID(as_uuid=True), nullable=True)
+
+    details = Column(JSONB, nullable=True)
+
+    ip_address = Column(String(45), nullable=True)
+
+    user_agent = Column(String(300), nullable=True)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),
+        Index("ix_audit_logs_entity", "entity_type", "entity_id"),
+        Index("ix_audit_logs_actor_created", "actor_user_id", "created_at"),
     )
