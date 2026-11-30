@@ -1,32 +1,16 @@
-
-import os
-
-from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
+from app.config import get_settings
 
 
-load_dotenv()
-
-
-
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-
-
-if not DATABASE_URL:
-    raise RuntimeError(
-        "DATABASE_URL nao foi configurada no arquivo .env"
-    )
-
+DATABASE_URL = get_settings().database_url
 
 
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True
 )
-
 
 
 SessionLocal = sessionmaker(
@@ -36,9 +20,7 @@ SessionLocal = sessionmaker(
 )
 
 
-
 Base = declarative_base()
-
 
 
 def get_db():

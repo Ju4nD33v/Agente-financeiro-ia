@@ -24,6 +24,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from pydantic import SecretStr
+
+from app.config import get_settings
 from app.database import DATABASE_URL, get_db
 from app.main import app
 from app.routes import documents as documents_routes
@@ -62,7 +65,7 @@ def _test_database_urls():
     """
     app_url = _as_test_database(DATABASE_URL, "TEST_DATABASE_URL")
     owner_url = _as_test_database(
-        os.getenv("MIGRATION_DATABASE_URL") or DATABASE_URL,
+        get_settings().migration_database_url or DATABASE_URL,
         "TEST_MIGRATION_DATABASE_URL",
     )
 
@@ -171,7 +174,7 @@ def db(engine):
 @pytest.fixture(autouse=True)
 def _isolated_environment(monkeypatch, tmp_path):
     # Nenhum teste de integracao chama a OpenAI.
-    monkeypatch.setenv("AI_RECONCILIATION_ENABLED", "false")
+    monkeypatch.setattr(get_settings(), "ai_reconciliation_enabled", False)
 
     # Arquivos enviados ficam em diretorio temporario.
     monkeypatch.setattr(
@@ -234,9 +237,10 @@ def suggested_run(client, monkeypatch):
     """Executa uma conciliacao real cujo resultado tem 2 sugestoes da IA."""
 
     def _run(account):
-        monkeypatch.setenv("AI_RECONCILIATION_ENABLED", "true")
-        monkeypatch.setenv("OPENAI_API_KEY", "nao-usada-no-teste")
-        monkeypatch.setenv("OPENAI_MODEL", "nao-usado-no-teste")
+        settings = get_settings()
+        monkeypatch.setattr(settings, "ai_reconciliation_enabled", True)
+        monkeypatch.setattr(settings, "openai_api_key", SecretStr("nao-usada"))
+        monkeypatch.setattr(settings, "openai_model", "nao-usado-no-teste")
         monkeypatch.setattr(
             "app.services.reconciliation_engine.request_ai_suggestions",
             fake_openai,

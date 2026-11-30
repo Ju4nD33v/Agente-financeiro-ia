@@ -1,5 +1,4 @@
 import logging
-import os
 import httpx
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -10,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.audit import record_event
+from app.config import get_settings
 from app.models import (
     Document,
     DocumentSource,
@@ -302,16 +302,21 @@ def _apply_ai_suggestions(
 ) -> int:
     """Analisa transações restantes e salva sugestões da IA."""
 
-    ai_enabled = (
-        os.getenv("AI_RECONCILIATION_ENABLED", "false").lower()
-        == "true"
-    )
+    settings = get_settings()
 
-    if not ai_enabled or not bank_remaining or not accounting_remaining:
+    if (
+        not settings.ai_reconciliation_enabled
+        or not bank_remaining
+        or not accounting_remaining
+    ):
         return 0
 
-    api_key = os.getenv("OPENAI_API_KEY")
-    model = os.getenv("OPENAI_MODEL")
+    api_key = (
+        settings.openai_api_key.get_secret_value()
+        if settings.openai_api_key
+        else None
+    )
+    model = settings.openai_model
 
     bank_items = list(bank_remaining.values())
     accounting_items = list(accounting_remaining.values())
@@ -322,7 +327,7 @@ def _apply_ai_suggestions(
             accounting_items,
         )
 
-        with httpx.Client(timeout=30.0) as client:
+        with httpx.Client(timeout=settings.ai_request_timeout_seconds) as client:
             suggestions = request_ai_suggestions(
                 payload=payload,
                 api_key=api_key,
