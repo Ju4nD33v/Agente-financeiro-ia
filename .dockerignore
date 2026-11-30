@@ -1,0 +1,25 @@
+# Segredos e ambiente local
+.env
+.env.*
+!.env.example
+
+# Dados locais (documentos financeiros)
+private_storage/
+uploads/
+teste_*
+
+# Ferramentas e artefatos
+.git/
+.github/
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.claude/
+
+# Nao fazem parte da imagem de producao
+tests/
+docs/
+requirements-dev.txt
+compose.yaml
+Dockerfile
