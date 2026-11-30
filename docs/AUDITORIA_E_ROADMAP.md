@@ -1,137 +1,338 @@
-# Auditoria técnica e roadmap — Agente de Conciliação Bancária IA
+# Auditoria técnica completa — Agente de Conciliação Bancária IA
 
-Data da auditoria: 30/11/2026 · Commit auditado: `8e6b755` (branch `master`)
+Data: 30/11/2026 · Commit auditado: `8e6b755` (branch `master`) · Escopo: todo o repositório (≈5.250 linhas)
 
-## 1. Estado real (verificado)
+Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 
-| Área | Situação | Como foi verificado |
+---
+
+## 1. Como a auditoria foi feita
+
+| Item | Resultado |
+|---|---|
+| Estrutura | `app/` (main, database, models, schemas, security, storage, validators), `app/routes/` (auth, companies, documents, transactions, reconciliations), `app/services/` (transaction_parser, reconciliation_rules, reconciliation_engine, ai_reconciliation), `migrations/` (7 revisões), `tests/` (5 arquivos) |
+| Migrations | Cadeia linear `7dd723d2c07b → … → 21eec073e708`. Banco em `21eec073e708 (head)`. `alembic check`: **No new upgrade operations detected** (modelos e banco sincronizados) |
+| Testes | `python -m unittest discover -s tests -t .` → **Ran 50 tests — OK**. `pytest` não está instalado |
+| Natureza dos testes | Todos usam `MagicMock` no lugar da sessão do banco e sobrescrevem a dependência de acesso à empresa. **Nenhum teste toca o PostgreSQL**, nenhum testa auth, empresas, upload, parser CSV ou isolamento real entre tenants |
+| Verificações executadas | Bug do id no cadastro (confirmado), similaridade de descrições reais (confirmado abaixo do limiar), SQL cru (nenhum), `.env` no histórico git (nunca commitado), tamanho do segredo JWT (64 caracteres, adequado) |
+
+---
+
+## 2. O que já está pronto
+
+| Funcionalidade | Onde | Observação |
 |---|---|---|
-| Banco / Alembic | 7 migrations lineares, banco em `21eec073e708 (head)`, `alembic check` sem diferenças | `alembic current`, `alembic check` |
-| Testes | **50 testes passando** (não 13) — mas todos usam `MagicMock` no lugar do banco; nenhum teste de integração | `python -m unittest discover` |
-| Autenticação | Registro, login, `/auth/me`, JWT HS256 com expiração | leitura de código |
-| Empresas | CRUD + desativação, checagem owner/admin | leitura de código |
-| Documentos | Upload com validação de assinatura (PDF/JPG/PNG/XML/OFX/CSV), hash SHA-256, download, listagem | leitura de código |
-| Processamento | **Somente CSV** com colunas fixas `data,descricao,valor` e data ISO. OFX, PDF, XML, JPG e PNG são aceitos no upload, mas o processamento retorna 415 | `app/routes/documents.py:315` |
-| Motor | Exato (data+valor), provável, divergente, ambíguo, sem correspondência, sugestão por IA | leitura + testes |
-| IA | Chamada real à Responses API via `httpx` (com JSON schema estrito), validação de IDs, confiança e valores | leitura + testes simulados |
-| Revisão humana | Aprovar/rejeitar **apenas** matches `suggested` | `app/routes/reconciliations.py:184` |
-| Dashboard, relatórios, usuários, assinaturas, integrações, frontend | **Não existem** | — |
+| API FastAPI estruturada em rotas e serviços | `app/main.py` | — |
+| PostgreSQL 16 em Docker, SQLAlchemy, Alembic | `compose.yaml`, `migrations/` | Sincronizado |
+| Cadastro de organização + usuário owner (+ empresa para `direct_company`) | `app/routes/auth.py` | Com bug no retorno (ver P1) |
+| Login JWT HS256 com expiração, `/auth/me` | `app/security.py` | Hash de senha com Argon2 (pwdlib) |
+| CRUD de empresas com validação de CNPJ (inclui CNPJ alfanumérico) e desativação | `app/routes/companies.py`, `app/schemas.py` | Só owner/admin gerenciam |
+| Upload com limite de 10 MB, verificação de assinatura binária, hash SHA-256, detecção de reenvio | `app/routes/documents.py`, `app/validators.py` | XML lido com `defusedxml` (seguro contra XXE) |
+| Armazenamento local com proteção contra path traversal | `app/storage.py` | — |
+| Download e listagem restritos à empresa | `app/routes/documents.py` | `Content-Disposition: attachment` + `nosniff` |
+| Parser CSV com validação financeira (Decimal, 2 casas, limites) | `app/services/transaction_parser.py` | Formato rígido |
+| Consulta de transações com filtro por documento/período e paginação | `app/routes/transactions.py` | — |
+| Motor: exato, provável, divergente, ambíguo, sem correspondência | `app/services/reconciliation_engine.py` | Com limitações (ver P8–P14) |
+| Cliente da OpenAI Responses API com JSON Schema estrito, validação de IDs, confiança, sinais e valores, defesa básica contra prompt injection | `app/services/ai_reconciliation.py` | Síncrono, sem controle de custo |
+| Aprovar/rejeitar sugestões da IA com lock de linha (`FOR UPDATE`) | `app/routes/reconciliations.py` | Só para `suggested`, sem auditoria |
 
-## 2. Achados — por gravidade
+## 3. O que está parcialmente implementado
 
-### Críticos (corrigir antes de qualquer cliente)
+| Funcionalidade | O que existe | O que falta |
+|---|---|---|
+| Processamento de documentos | CSV `data,descricao,valor` com data ISO | OFX, PDF, XML, JPG, PNG retornam 415; CSV de bancos reais (`dd/mm/aaaa`, `1.234,56`, `;`) falha |
+| Status de documento | Enum com `error`, `review_required`, `processing` | Nunca usados; falha não é registrada |
+| Multi-tenancy | Tenants, memberships, filtros por empresa nas rotas | Sem vínculo usuário↔empresa, sem `tenant_id` nas tabelas de dados, sem RLS, sem testes reais |
+| Permissões | Papéis owner/admin/accountant | Papel não validado no banco; revisão sem checagem de papel; verificação duplicada em 4 lugares |
+| Motor de conciliação | Regras e agrupamento | Bloqueio entre execuções, duplicidade intra-documento, 1:N/N:1, janela de datas, confiança composta |
+| Revisão humana | Aprovar/rejeitar `suggested` | Revisar `probable`/`divergent`/ambíguos, conciliação manual, desfazer, motivo, autor, histórico |
+| IA | Chamada real e validação | Fila, lotes, tokens/custo, limites, validação parcial, prompts de extração de documentos |
+| Histórico de conciliações | Tabela `reconciliations` com início/fim | Execução com falha é apagada no rollback; sem listagem de execuções |
+| Testes | 50 testes unitários | Integração, E2E, segurança |
 
-1. **Aprovação/rejeição sem controle de perfil nem auditoria.** Os endpoints usam `get_company_for_read` (`app/routes/reconciliations.py:205`), que só verifica vínculo. Não há registro de *quem* decidiu, *quando* e *por quê* — o modelo `ReconciliationMatch` não tem `reviewed_by`, `reviewed_at` nem motivo. O requisito de auditoria da Etapa 4 não é atendido.
-2. **A mesma transação pode ser conciliada em várias execuções.** A restrição `uq_reconciliation_transaction` vale só dentro de uma conciliação (`app/models.py:451`). Rodar `POST /reconciliations` duas vezes com os mesmos documentos cria dois conjuntos de matches “exatos” para as mesmas transações.
-3. **Isolamento multi-tenant depende só de filtros manuais em cada rota.** Hoje os filtros estão corretos, mas `Transaction`, `ReconciliationMatch` e `ReconciliationMatchItem` não têm `company_id`/`tenant_id` próprios; qualquer consulta nova que esqueça o `join` em `Document` vaza dados. Recomenda-se coluna `tenant_id` + Row-Level Security no PostgreSQL ou um repositório que aplique o filtro obrigatoriamente.
-4. **Senha do PostgreSQL versionada no git** (`compose.yaml`) e porta `5432` exposta em todas as interfaces. Mover para `.env`, trocar a senha e publicar só em `127.0.0.1`.
-5. **Accountant enxerga todas as empresas do tenant.** O vínculo é tenant↔usuário; não existe vínculo usuário↔empresa. Para escritórios de contabilidade com vários contadores isso costuma ser inaceitável.
+## 4. O que ainda não foi desenvolvido
 
-### Altos (bugs e lacunas funcionais)
+- Gestão de usuários (convite, perfis, remoção), troca e recuperação de senha, refresh token, logout/revogação.
+- Endpoint para o usuário descobrir suas organizações (`POST /companies` exige `tenant_id`, mas nada o informa depois do login).
+- Contas bancárias e períodos de conciliação.
+- OCR e extração de PDF/imagem; parsers OFX e XML (NF-e).
+- Processamento assíncrono (fila + worker).
+- Listagem de conciliações, consulta de divergências e não identificadas.
+- Dashboard, relatórios e exportação (PDF/CSV/Excel).
+- Log de auditoria.
+- Integrações: e-mail, WhatsApp, Open Finance, sistemas contábeis.
+- Planos, assinaturas, gateway, webhooks, limites de uso, inadimplência, painel do administrador da plataforma.
+- Frontend (nenhum arquivo).
+- Rate limiting, CORS, cabeçalhos de segurança, logs estruturados, monitoramento.
+- Docker da aplicação, ambiente de produção, CI, backups, HTTPS, domínio.
+- Política de retenção/exclusão e documentação LGPD.
 
-6. **Bug no registro:** `company_data["id"]` é calculado antes do `flush`, então a resposta retorna `"id": "None"` (`app/routes/auth.py:107`). Confirmado: `Company(...).id` é `None` até o flush.
-7. **Usuário não consegue descobrir seu `tenant_id` depois do login.** `/auth/me` não retorna vínculos e não existe `GET /tenants`, mas `POST /companies` exige `tenant_id`.
-8. **Não há gestão de usuários:** convite, troca de perfil, remoção, recuperação de senha, troca de senha.
-9. **Falha de processamento não é registrada.** Em erro de parse o documento continua `received`; o status `error` nunca é usado e não há mensagem de erro nem histórico.
-10. **Execução com falha some.** Se o motor lança exceção, o `rollback` apaga o registro de `Reconciliation` — o status `failed` nunca é persistido.
-11. **Chamada à IA síncrona dentro da transação do banco** (`reconciliation_engine.py:324`): a requisição HTTP segura uma transação aberta por até 30 s e todas as transações restantes vão num único prompt (estoura contexto em extratos grandes). Precisa ir para uma fila (worker) com lotes.
-12. **Regra “provável” quase nunca dispara com dados reais.** Exige mesmo valor, ≤1 dia e similaridade ≥ 0,80. Descrições reais de banco × contabilidade ficam bem abaixo: `"PIX ENVIADO JOAO DA SILVA"` × `"Pagamento fornecedor Joao da Silva"` = 0,64. Além disso, compensações de boleto/TED em fim de semana passam de 1 dia.
-13. **Duplicidade confundida com ambiguidade.** Grupos ambíguos são salvos como `duplicate`. Duplicidades dentro de um mesmo documento (2 lançamentos idênticos no extrato sem par contábil) não são detectadas (`_classify_exact_group` retorna `None`). Dois pagamentos legítimos e idênticos em cada lado são bloqueados em vez de pareados.
-14. **Confiança “exata” = 100 mesmo com descrições totalmente diferentes**, e a confiança dos demais é só a similaridade textual. Falta um cálculo composto (valor, data, texto, identificadores).
-15. **Revisão só funciona para `suggested`.** Matches `probable`, `divergent` e ambíguos — justamente os que precisam de humano — não podem ser aprovados, rejeitados ou resolvidos manualmente. Rejeitar uma sugestão não devolve as transações para uma nova tentativa.
-16. **Validação da IA é tudo-ou-nada:** uma sugestão inválida descarta todas as outras. Sem registro de tokens, custo, modelo ou latência.
-17. **Upload duplicado com condição de corrida:** o índice `ix_documents_company_hash` não é `UNIQUE`; dois uploads simultâneos do mesmo arquivo passam.
-18. **Desempenho do motor:** comparação O(n×m) com `SequenceMatcher` em cada par; com 5.000 × 5.000 linhas são 25 milhões de comparações por etapa.
+---
 
-### Médios / higiene
+## 5. Problemas técnicos encontrados
 
-19. Sem conceito de **conta bancária** e de **período** — a conciliação é sempre 1 documento bancário × 1 documento contábil. Dashboard e filtros da Etapa 5 dependem disso.
-20. Sem rate limit no login, sem CORS configurado, sem logs estruturados, sem tratamento global de exceções, sem `/health` checando o banco.
-21. Papéis são strings livres sem `CHECK`/enum no banco; comentário em `documents.py:75` cita perfil “somente consulta” que não existe.
-22. `requirements.txt` não tem `pytest`; inclui pacotes sem uso (`psycopg2-binary` e `psycopg` juntos, `fastapi-cloud-cli`, OpenTelemetry). Sem separação dev/prod.
-23. `.gitignore` contém por engano um comando `cat >> .gitignore <<'EOF'` colado; arquivos `teste_*.csv` soltos na raiz.
-24. Rotas misturam `db.query` (legado) e `select()` (2.0); verificação de acesso a empresa duplicada em 4 lugares (`companies.py`, `documents.py` ×2, `transactions.py`).
-25. `ON DELETE CASCADE` de `companies → documents → transactions` apaga histórico de auditoria se uma empresa for excluída; prefira apenas desativação.
+### Bugs confirmados
+- **P1.** Cadastro `direct_company` retorna `"company": {"id": "None"}` — o id é lido antes do `flush` (`app/routes/auth.py:107`). Confirmado executando `Company(...).id` → `None`.
+- **P2.** A mesma transação pode entrar em matches de várias execuções: `uq_reconciliation_transaction` vale só dentro de uma conciliação (`app/models.py:451`). Rodar duas vezes duplica todas as conciliações.
+- **P3.** Execução com falha é apagada: o `rollback` em `reconciliation_engine.py:679` remove o próprio registro `Reconciliation`; o status `failed` nunca persiste.
+- **P4.** Documento com erro de parse continua `received`; nenhum registro do erro.
+- **P5.** Upload duplicado simultâneo passa: `ix_documents_company_hash` não é `UNIQUE`.
 
-## 3. Roadmap
+### Lacunas de regra de negócio
+- **P6.** Revisão só para `suggested` (`reconciliations.py:184`). Os casos que mais precisam de humano (`probable`, `divergent`, ambíguos) não podem ser decididos. Rejeitar não devolve as transações para nova tentativa.
+- **P7.** Matches não guardam `reviewed_by`, `reviewed_at`, motivo — não há trilha de auditoria.
+- **P8.** Regra “provável” exige similaridade ≥ 0,80 e ≤ 1 dia. Descrições reais ficam abaixo: `"PIX ENVIADO JOAO DA SILVA"` × `"Pagamento fornecedor Joao da Silva"` = **0,64**; `"TED 341 0001 ACME LTDA"` × `"NF 1234 ACME LTDA"` = **0,67**. Compensação em fim de semana passa de 1 dia.
+- **P9.** Ambiguidade é salva como `duplicate`; duplicidade dentro do mesmo documento não é detectada; dois pagamentos legítimos idênticos em cada lado são bloqueados em vez de pareados.
+- **P10.** Confiança: “exato” recebe 100 mesmo com descrições sem relação; demais casos usam só similaridade textual.
+- **P11.** Sem conceito de conta bancária nem período; sempre 1 documento × 1 documento.
+- **P12.** Convenção de sinais indefinida entre extrato e arquivo contábil — afeta a regra de “exato”.
 
-Ordem pensada para reduzir retrabalho: primeiro fundação e modelo de dados (que todo o resto usa), depois processamento e motor, depois produto.
+### Arquitetura e desempenho
+- **P13.** Chamada HTTP à IA dentro da transação do banco, até 30 s, com todas as transações restantes num único prompt (estoura contexto em extratos grandes).
+- **P14.** Validação da IA tudo-ou-nada: uma sugestão inválida descarta todas.
+- **P15.** Comparação O(n×m) com `SequenceMatcher`: 5.000 × 5.000 linhas = 25 milhões de comparações por etapa.
+- **P16.** Verificação de acesso à empresa copiada em 4 lugares; mistura de `db.query` (legado) e `select()` (2.0).
+- **P17.** `ON DELETE CASCADE` empresa → documentos → transações → conciliações apaga histórico auditável.
+- **P18.** `.gitignore` contém por engano um comando `cat >> .gitignore <<'EOF'`; arquivos `teste_*.csv` soltos na raiz.
+- **P19.** `requirements.txt` sem `pytest`; pacotes sem uso (`psycopg2-binary` junto com `psycopg`, `fastapi-cloud-cli`, OpenTelemetry); sem separação dev/prod.
 
-### Fase 1 — Consolidação do backend (≈1–2 semanas)
-- [ ] Corrigir #6 (id da empresa), #23, #4 (credenciais), #17 (índice único).
-- [ ] `GET /me` com vínculos e empresas; `GET /tenants`.
-- [ ] Dependência única `require_company_access(min_role)` substituindo as 4 cópias; matriz de permissões por endpoint.
-- [ ] Vínculo usuário↔empresa opcional (para accountants restritos).
-- [ ] `tenant_id` nas tabelas de dados + RLS (ou repositório com filtro obrigatório) — #3.
-- [ ] Tabela `audit_log` (ator, ação, entidade, antes/depois, IP, data).
-- [ ] Handler global de erros, logs estruturados, `/health` com banco.
-- [ ] Suite de integração com PostgreSQL real (banco de teste via Docker) cobrindo isolamento entre tenants.
+---
 
-### Fase 2 — Processamento de documentos (≈2–3 semanas)
-- [ ] Modelo `BankAccount` (banco, agência, conta) e vínculo do documento com conta e período.
-- [ ] `DocumentProcessingRun` (status, erro, tentativas, duração) e uso real do status `error`.
-- [ ] Fila de processamento (ex.: Celery/RQ/Dramatiq + Redis) e worker.
-- [ ] Parsers: **OFX** (ofxparse), **CSV** com mapeamento de colunas configurável, data `dd/mm/aaaa` e decimal `1.234,56`; **XML** de NF-e (chave, emitente, valor, vencimentos); **PDF** com texto (pdfplumber); **PDF escaneado / JPG / PNG** com OCR (Tesseract local ou serviço) + extração assistida por IA.
-- [ ] Novos campos em `Transaction`: tipo (débito/crédito), documento/identificador (NSU, nº boleto, chave PIX, nº NF), contraparte, CNPJ/CPF, origem da extração (determinística/OCR/IA) e confiança da extração.
-- [ ] Deduplicação de transações entre documentos sobrepostos (extratos com períodos que se cruzam).
+## 6. Riscos de segurança (Fase 9)
 
-### Fase 3 — Motor de conciliação (≈2 semanas)
-- [ ] Bloqueio global: transação só pode estar em um match **ativo** (aprovado/exato); tabela ou coluna de estado de conciliação por transação.
-- [ ] Separar `ambiguous` de `duplicate`; detectar duplicidade intra-documento.
-- [ ] Pareamento ótimo (algoritmo de atribuição) dentro de grupos ambíguos em vez de bloquear tudo.
-- [ ] Janela de datas configurável (dias úteis), uso de identificadores (nº documento, CNPJ) como evidência forte.
-- [ ] Correspondência 1:N e N:1 (um pagamento quitando várias NFs, tarifas agrupadas).
-- [ ] Confiança composta e explicação estruturada (lista de evidências que somaram/subtraíram).
-- [ ] Revisão para todos os status, conciliação manual, desfazer aprovação, histórico de decisões com motivo.
-- [ ] Indexação por valor antes de comparar texto (resolve #18).
+| # | Risco | Gravidade | Situação atual |
+|---|---|---|---|
+| S1 | Senha do PostgreSQL versionada em `compose.yaml` (commit `626ef73`) e porta 5432 publicada em todas as interfaces | **Crítica** | Trocar a senha, mover para `.env`, publicar só em `127.0.0.1` |
+| S2 | Isolamento multi-tenant só por filtros manuais; `transactions`, `reconciliation_matches` e `reconciliation_match_items` não têm `tenant_id`/`company_id` | **Crítica** | Uma consulta nova sem `join` vaza dados. Recomendado: `tenant_id` + Row-Level Security |
+| S3 | Aprovação/rejeição sem checagem de papel e sem log de quem decidiu | **Alta** | Qualquer membro do tenant decide |
+| S4 | Accountant acessa todas as empresas do tenant | **Alta** | Sem vínculo usuário↔empresa |
+| S5 | Sem rate limiting em login e cadastro | **Alta** | Força bruta e criação em massa de contas |
+| S6 | Sem revogação de token (logout, troca de senha, usuário removido continua válido até expirar — mitigado por checar `is_active`) | Média | Token de 30 min, sem refresh |
+| S7 | Documentos financeiros gravados sem criptografia em disco local; diretório com permissão `775` | **Alta** | Usar storage com criptografia (S3 SSE/KMS) e permissão `700` |
+| S8 | Upload valida só a assinatura binária; sem antivírus, sem limite de páginas/pixels (PDF/imagem “bomba” quando OCR existir) | Média | — |
+| S9 | Cadastro revela se o e-mail já existe (409) | Baixa | Enumeração de usuários |
+| S10 | `/docs` e `/openapi.json` públicos; sem CORS, sem cabeçalhos de segurança, sem HTTPS | Média | Configurar por ambiente |
+| S11 | Sem log de auditoria, sem logs estruturados, sem monitoramento | **Alta** | Exigência de auditoria e LGPD |
+| S12 | Sem backup automatizado nem teste de restauração | **Alta** | Volume Docker único |
+| S13 | Sem política de retenção/exclusão, sem registro de tratamento, sem termos — LGPD | **Alta** (antes de clientes) | Documentos contêm dados pessoais de terceiros (favorecidos, CPFs) |
+| S14 | Dados enviados à OpenAI sem minimização e sem registro | Média | Definir base legal, contrato (DPA) e o que pode ser enviado |
+| S15 | Política de senha mínima (8 caracteres, sem checagem de senhas vazadas) | Baixa | — |
 
-### Fase 4 — IA em produção (≈1–2 semanas)
-- [ ] Chamada assíncrona via worker, em lotes, com retentativas e backoff.
-- [ ] Tabela `ai_usage` (tenant, modelo, tokens de entrada/saída, custo, latência, resultado).
-- [ ] Orçamento por tenant/plano; bloqueio ao exceder.
-- [ ] Validação por sugestão (descartar só a inválida e registrar o motivo).
-- [ ] Separar `instructions` de `input` na Responses API; prompts versionados; prompts específicos para extração de comprovante, boleto e NF.
-- [ ] Conjunto de avaliação (documentos reais anonimizados) para medir precisão antes de trocar prompt/modelo.
+Pontos positivos verificados: nenhum SQL montado com strings (só ORM); XML com `defusedxml`; storage com proteção contra path traversal; Argon2; JWT com algoritmo fixo, `exp`/`sub`/`type` obrigatórios; `.env` nunca commitado e com permissão `600`; segredo JWT com 64 caracteres; IA com dados delimitados e saída validada contra IDs e valores reais.
 
-### Fase 5 — APIs operacionais (≈2 semanas)
-- [ ] Usuários: convite por e-mail, perfis, remoção, troca e recuperação de senha, refresh token.
-- [ ] Listagens paginadas e filtráveis de conciliações, divergências, não identificadas.
-- [ ] Dashboard: endpoints agregados (por empresa, conta, período e status).
-- [ ] Relatórios: geração em background, exportação CSV / XLSX (openpyxl) / PDF (WeasyPrint).
+---
 
-### Fase 6 — Integrações externas (depende de decisões comerciais)
-- [ ] E-mail de entrada (caixa por empresa via IMAP ou webhook de inbound — SES/Postmark/Mailgun).
-- [ ] WhatsApp Business Cloud API (Meta) — exige conta verificada e número dedicado.
-- [ ] Open Finance — para operar sem ser instituição autorizada é necessário um agregador (ex.: Pluggy, Belvo); requer contrato.
-- [ ] Credenciais por tenant cifradas (KMS ou `cryptography`/Fernet), webhooks com assinatura verificada.
+## 7. Dependências necessárias
 
-### Fase 7 — Frontend (≈4–6 semanas)
-- [ ] Stack sugerida: React + TypeScript + Vite (ou Next.js), TanStack Query, componentes acessíveis.
-- [ ] Ordem: login/cadastro → seleção de empresa → upload/lista de documentos → painel de conciliação com revisão lado a lado → dashboard → relatórios → configurações/usuários → assinatura → landing page.
+### Bibliotecas (a adicionar conforme cada fase)
+| Finalidade | Sugestão |
+|---|---|
+| Testes | `pytest`, `pytest-cov`, `httpx` (já existe), PostgreSQL de teste em Docker |
+| Qualidade | `ruff`, `mypy`, `pip-audit` |
+| Fila / worker | `celery` ou `dramatiq` + **Redis** |
+| OFX | `ofxparse` (ou `ofxtools`) |
+| PDF com texto | `pdfplumber` / `pypdf` |
+| OCR | `pytesseract` + pacote `tesseract-ocr` + `tesseract-ocr-por` (Debian), ou serviço gerenciado |
+| Imagens | `Pillow` (com limite de pixels) |
+| NF-e XML | `defusedxml` (já existe) + mapeamento do leiaute |
+| Relatórios | `openpyxl` (Excel), `weasyprint` (PDF) |
+| Rate limiting | `slowapi` (com Redis) |
+| Criptografia | `cryptography` (Fernet/KMS para credenciais de integrações) |
+| Storage | `boto3` (S3 compatível) |
+| Configuração | `pydantic-settings` (já instalado, não usado) |
+| Monitoramento | `sentry-sdk` (já instalado, não configurado) |
+| Servidor | `gunicorn` + `uvicorn` workers |
 
-### Fase 8 — SaaS e cobrança (≈2–3 semanas)
-- [ ] Modelos `Plan`, `Subscription`, `Invoice`, `UsageCounter`.
-- [ ] Gateway com recorrência e PIX/boleto (ex.: Asaas, Pagar.me, Iugu, Stripe) — webhooks idempotentes.
-- [ ] Middleware de limites (empresas, documentos/mês, usuários, tokens de IA) e bloqueio por inadimplência.
-- [ ] Painel do administrador da plataforma (super admin separado dos tenants).
+### Serviços externos (exigem decisão e contrato)
+OpenAI (chave e DPA) · gateway de pagamento (Asaas, Pagar.me, Iugu ou Stripe) · e-mail transacional e de entrada (SES, Postmark, Mailgun) · WhatsApp Business Cloud API (Meta) · agregador de Open Finance (Pluggy, Belvo) · storage S3 · hospedagem, domínio e certificado.
 
-### Transversal (antes do primeiro cliente)
-- LGPD: política de retenção, exclusão a pedido, registro de tratamento, termos de uso.
-- Armazenamento de arquivos em S3 compatível com criptografia; backups do PostgreSQL testados.
-- CI (lint, testes, `alembic check`), deploy em contêiner, HTTPS, monitoramento de erros (Sentry já está nas dependências).
+### Decisões pendentes do responsável pelo produto
+1. Gateway de pagamento.
+2. OCR local (Tesseract) × serviço gerenciado × modelo multimodal.
+3. Agregador de Open Finance e se entra no MVP.
+4. Fila (Celery × Dramatiq) e hospedagem (VPS, AWS, GCP, Render, Fly…).
+5. Stack do frontend (sugestão: React + TypeScript + Vite ou Next.js).
+6. Convenção de sinais do arquivo contábil.
 
-## 4. Decisões pendentes do responsável pelo produto
+---
 
-1. Gateway de pagamento (Asaas, Pagar.me, Iugu, Stripe…).
-2. OCR: Tesseract local (grátis, menos preciso) × serviço gerenciado (Google Document AI, AWS Textract, Azure) × apenas modelo multimodal.
-3. Agregador de Open Finance e se ele entra no MVP.
-4. Fila/worker (Celery, RQ, Dramatiq) e hospedagem.
-5. Stack do frontend.
-6. Convenção de sinais: no extrato, débito é negativo; no arquivo contábil, como vem? Isso muda a regra de “exato”.
+## 8. Ordem recomendada de implementação
 
-## 5. Próximo passo recomendado
+A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles. Cada item vira uma entrega pequena, testada e commitada.
 
-Começar pela Fase 1 em três entregas pequenas:
-1. **Correções rápidas:** #6, #23, #4, #17, `GET /me` com vínculos, `pytest` no requirements.
-2. **Permissões e auditoria:** dependência única de acesso por perfil, `reviewed_by/at/motivo` nos matches, `audit_log`, bloqueio de transação já conciliada (#1, #2).
-3. **Testes de integração** com PostgreSQL real cobrindo isolamento entre tenants.
+1. **Correções rápidas** — P1, P5, P18, P19, S1, `GET /me` com organizações e empresas, `pytest` configurado.
+2. **Base de testes de integração** — PostgreSQL de teste, fixtures de tenants/usuários/empresas, testes de auth, empresas, upload e isolamento. Rede de segurança para todo o resto.
+3. **Controle de acesso único** — dependência `require_company_access(min_role)`, vínculo usuário↔empresa, papéis validados no banco (S3, S4, P16).
+4. **Isolamento reforçado e auditoria** — `tenant_id` nas tabelas de dados + RLS, tabela `audit_log`, campos de revisão nos matches (S2, S11, P7).
+5. **Infra mínima de produção cedo** — Dockerfile da API, configuração por ambiente (`pydantic-settings`), logs estruturados, handler global de erros, rate limit, CORS, Sentry, CI.
+6. **Contas bancárias, períodos e histórico de processamento** — P4, P11, status de documento real.
+7. **Fila e worker** — processamento e IA fora da requisição (P13).
+8. **Parsers determinísticos** — CSV configurável, OFX, XML NF-e, PDF com texto.
+9. **OCR + extração por IA** — PDF escaneado, JPG, PNG, com validação e confiança por campo.
+10. **Motor v2** — P2, P3, P6, P8–P10, P12, P14, P15, 1:N/N:1, revisão completa.
+11. **IA em produção** — custos, tokens, limites, prompts versionados, conjunto de avaliação.
+12. **APIs operacionais** — usuários, senha, listagens, divergências, dashboard, relatórios e exportação.
+13. **Frontend** — login → empresas → documentos → conciliação → dashboard → relatórios → configurações → assinatura → landing page.
+14. **Assinaturas e cobrança** — planos, gateway, webhooks, limites, inadimplência, painel do administrador.
+15. **Integrações** — e-mail, WhatsApp, Open Finance (após contratos).
+16. **Produção completa e LGPD** — storage criptografado, backups testados, HTTPS, domínio, monitoramento de disponibilidade, política de retenção, termos, testes E2E.
+
+---
+
+## 9. Checklist geral por fase
+
+### Fase 1 — Auditoria e consolidação do backend
+| Item | Status |
+|---|---|
+| Estrutura inspecionada, rotas/serviços/modelos/schemas revisados | ✅ (esta auditoria) |
+| Migrations e sincronização modelo × banco | ✅ |
+| Cadastro, login, JWT | ✅ (bug P1) |
+| Cadastro e gestão de empresas | ✅ |
+| Descoberta de organizações do usuário | ❌ |
+| Controle de permissões centralizado | 🟡 |
+| Isolamento multi-tenant garantido por banco | 🟡 |
+| Tratamento global de erros e logs | ❌ |
+| Testes de integração dos endpoints | ❌ |
+
+### Fase 2 — Processamento de documentos
+| Item | Status |
+|---|---|
+| Upload, validação de arquivo, limite de tamanho | ✅ |
+| Detecção de arquivo reenviado | 🟡 (sem índice único) |
+| CSV | 🟡 (só formato fixo) |
+| OFX | ❌ |
+| XML (NF-e) | ❌ |
+| PDF com texto | ❌ |
+| PDF escaneado / JPG / PNG (OCR) | ❌ |
+| Interpretação por IA de documentos | ❌ |
+| Normalização (débito/crédito, contraparte, identificadores) | ❌ |
+| Processamento assíncrono | ❌ |
+| Registro de erros e histórico de processamento | ❌ |
+| Conta bancária e período | ❌ |
+
+### Fase 3 — Motor de conciliação
+| Item | Status |
+|---|---|
+| Correspondência exata | ✅ (só data + valor) |
+| Correspondência provável | 🟡 (limiar alto demais) |
+| Divergências | 🟡 |
+| Duplicidades | 🟡 (confunde com ambiguidade; não detecta intra-documento) |
+| Tratamento de ambiguidade | 🟡 (bloqueia em vez de resolver) |
+| Justificativas | 🟡 (texto fixo, sem evidências) |
+| Confiança consistente | 🟡 |
+| Impedir conciliação repetida da mesma transação | ❌ |
+| 1:N e N:1 | ❌ |
+| Histórico completo e execuções com falha | ❌ |
+| Aprovação/rejeição humana | 🟡 (só sugestões da IA) |
+| Conciliação manual e desfazer | ❌ |
+
+### Fase 4 — Integração com IA
+| Item | Status |
+|---|---|
+| Chamada real à OpenAI | ✅ (síncrona) |
+| Prompt de conciliação | ✅ |
+| Prompts de extração de documentos | ❌ |
+| Validação das respostas | ✅ (tudo-ou-nada) |
+| Proteção contra prompt injection | 🟡 (delimitação + validação; falta separar `instructions`) |
+| Falhas e timeouts | 🟡 (timeout sem retentativa) |
+| Registro de tokens e custo | ❌ |
+| Limites de uso por tenant/plano | ❌ |
+| Execução em fila e em lotes | ❌ |
+
+### Fase 5 — APIs operacionais
+| Item | Status |
+|---|---|
+| Usuários (convite, perfis, remoção) | ❌ |
+| Recuperação e troca de senha | ❌ |
+| Empresas | ✅ |
+| Documentos | ✅ |
+| Transações | ✅ |
+| Execução de conciliação | ✅ |
+| Listagem de conciliações | ❌ |
+| Consulta de matches | ✅ |
+| Aprovação/rejeição | 🟡 |
+| Divergências e não identificadas | ❌ |
+| Histórico de operações | ❌ |
+| Dashboard | ❌ |
+| Relatórios e exportação | ❌ |
+
+### Fase 6 — Integrações externas
+| Item | Status |
+|---|---|
+| E-mail | ❌ |
+| WhatsApp Business | ❌ |
+| Open Finance | ❌ |
+| OCR externo | ❌ |
+| Sistemas contábeis | ❌ |
+| Credenciais cifradas e auditoria de integrações | ❌ |
+
+### Fase 7 — Frontend
+| Item | Status |
+|---|---|
+| Landing, cadastro, login, recuperação de senha | ❌ |
+| Dashboard, empresas, usuários | ❌ |
+| Upload e lista de documentos, transações | ❌ |
+| Painel de conciliação, aprovação, divergências | ❌ |
+| Relatórios, configurações, assinatura | ❌ |
+
+### Fase 8 — SaaS, assinaturas e pagamentos
+| Item | Status |
+|---|---|
+| Planos | ❌ |
+| Assinaturas recorrentes e gateway | ❌ |
+| Webhooks de pagamento | ❌ |
+| Inadimplência e bloqueio | ❌ |
+| Limites de uso e consumo de IA | ❌ |
+| Alteração e cancelamento de plano | ❌ |
+| Painel do administrador da plataforma | ❌ |
+
+### Fase 9 — Segurança e LGPD
+| Item | Status |
+|---|---|
+| Proteção de credenciais | 🟡 (`.env` ok; senha do banco no git) |
+| Criptografia de dados sensíveis | ❌ |
+| Proteção de tokens | 🟡 (JWT correto; sem revogação/refresh) |
+| Controle de acesso | 🟡 |
+| Isolamento multi-tenant | 🟡 |
+| Validação de uploads | ✅ (falta antivírus e limites para OCR) |
+| SQL Injection | ✅ (só ORM) |
+| Ataques comuns em APIs (CORS, cabeçalhos, enumeração) | ❌ |
+| Rate limiting | ❌ |
+| Logs de auditoria | ❌ |
+| Backup e recuperação | ❌ |
+| Retenção e exclusão de dados | ❌ |
+| Adequação à LGPD | ❌ |
+| Proteção de documentos financeiros | 🟡 (acesso controlado; sem criptografia) |
+
+### Fase 10 — Testes e qualidade
+| Item | Status |
+|---|---|
+| Regras e motor (unitários) | ✅ |
+| IA (simulada) | ✅ |
+| Aprovação/rejeição (simulada) | ✅ |
+| Autenticação | ❌ |
+| Permissões e isolamento com banco real | ❌ |
+| Upload e processamento de formatos | ❌ |
+| Integrações, assinaturas | ❌ |
+| Segurança | ❌ |
+| Integração e ponta a ponta | ❌ |
+| CI | ❌ |
+
+### Fase 11 — Infraestrutura e publicação
+| Item | Status |
+|---|---|
+| Docker Compose de desenvolvimento (banco) | ✅ |
+| Dockerfile da aplicação e Compose de produção | ❌ |
+| Configuração por ambiente | 🟡 (`.env` sem validação central) |
+| Banco de produção, migrações controladas no deploy | ❌ |
+| HTTPS e domínio | ❌ |
+| Deploy backend e frontend | ❌ |
+| Armazenamento seguro de documentos | ❌ |
+| Monitoramento, logs, disponibilidade | ❌ |
+| Backups automáticos e recuperação | ❌ |
+
+---
+
+## 10. Próximo passo
+
+Executar o item 1 da ordem recomendada (correções rápidas), com testes e um commit por passo, e em seguida o item 2 (testes de integração com PostgreSQL real), que dá segurança para todas as mudanças seguintes.
