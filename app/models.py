@@ -786,9 +786,11 @@ class AuditLog(Base):
 
     user_agent = Column(String(300), nullable=True)
 
+    # clock_timestamp(): horario real de cada insercao (now() repetiria o
+    # inicio da transacao e embaralharia eventos da mesma transacao).
     created_at = Column(
         DateTime(timezone=True),
-        server_default=func.now(),
+        server_default=func.clock_timestamp(),
         nullable=False
     )
 
