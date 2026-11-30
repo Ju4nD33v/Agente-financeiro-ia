@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from sqlalchemy.orm import Session
 
-from app.models import Company, Membership, Tenant, User
+from app.models import Company, Membership, MembershipCompany, Tenant, User
 from app.schemas import calculate_cnpj_digit
 from app.security import (
     JWT_ALGORITHM,
@@ -77,20 +77,45 @@ class Factory:
         self.db.flush()
         return company
 
+    def member(self, tenant, role="accountant", companies=None):
+        """
+        Novo usuario na organizacao. Com `companies`, o acesso fica
+        restrito a essas empresas (all_companies=False).
+        """
+        user = self.user()
+        membership = self.membership(tenant, user, role=role)
+
+        if companies is not None:
+            membership.all_companies = False
+            for company in companies:
+                self.db.add(
+                    MembershipCompany(
+                        membership_id=membership.id,
+                        company_id=company.id,
+                    )
+                )
+            self.db.flush()
+
+        first = companies[0] if companies else None
+        return Account(tenant=tenant, user=user, company=first, membership=membership)
+
     def account(self, role="owner", tenant_type="accounting_office"):
         """Tenant + usuario com perfil + uma empresa."""
         tenant = self.tenant(tenant_type=tenant_type)
         user = self.user()
-        self.membership(tenant, user, role=role)
+        membership = self.membership(tenant, user, role=role)
         company = self.company(tenant)
-        return Account(tenant=tenant, user=user, company=company)
+        return Account(
+            tenant=tenant, user=user, company=company, membership=membership
+        )
 
 
 class Account:
-    def __init__(self, tenant, user, company):
+    def __init__(self, tenant, user, company, membership=None):
         self.tenant = tenant
         self.user = user
         self.company = company
+        self.membership = membership
 
     @property
     def headers(self):

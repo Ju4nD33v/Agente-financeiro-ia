@@ -10,6 +10,8 @@ from app.routes.companies import router as companies_router
 
 from app.routes.transactions import router as transactions_router
 
+from app.routes.tenants import router as tenants_router
+
 app = FastAPI(
     title="Agente de Conciliacao Bancaria IA",
     description="API para automacao de conciliacao bancaria",
@@ -26,6 +28,8 @@ app.include_router(companies_router)
 app.include_router(reconciliations_router)
 
 app.include_router(transactions_router)
+
+app.include_router(tenants_router)
 
 
 @app.get("/health")
