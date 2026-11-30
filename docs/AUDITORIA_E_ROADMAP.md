@@ -345,7 +345,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | P5 — índice único `uq_documents_company_hash` + 409 em upload concorrente (migration `5c1e9a0d2b47`) | `bfd39b0` |
 | `/auth/me` com organizações, perfis e empresas | `e22d9e4` |
 
-Senha do PostgreSQL trocada em 30/11/2026 (`ALTER ROLE`, `.env` atualizado; a senha antiga do histórico do git foi testada e é recusada). Pendente da etapa 1: recriar o contêiner (`docker compose up -d`) para aplicar a porta em `127.0.0.1` — exige acesso ao Docker. Limpeza de pacotes sem uso em `requirements.txt` adiada para a etapa de infraestrutura.
+Senha do PostgreSQL trocada em 30/11/2026 (`ALTER ROLE`, `.env` atualizado; a senha antiga do histórico do git foi testada e é recusada). Contêiner recriado em 30/11/2026: PostgreSQL escutando somente em `127.0.0.1:5432`. Etapa 1 sem pendências. Limpeza de pacotes sem uso em `requirements.txt` adiada para a etapa de infraestrutura.
 
 ### Etapa 2 — Testes de integração com PostgreSQL (concluída em 30/11/2026)
 | Item | Commit |
