@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.tenant_context import set_tenant
 from app.models import (
     MatchStatus,
     ReconciliationMatch,
@@ -265,6 +266,8 @@ def test_cannot_review_suggestion_of_another_company(
         url, headers=mine.company_headers(other.company)
     ).status_code == 404
 
+    # Le com o contexto da organizacao dona do registro (RLS).
+    set_tenant(db, other.tenant.id)
     db.expire_all()
     assert db.get(ReconciliationMatch, uuid.UUID(match_id)).status == MatchStatus.suggested
 

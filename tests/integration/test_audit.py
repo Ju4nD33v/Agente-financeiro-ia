@@ -253,7 +253,7 @@ def test_accountant_and_outsider_cannot_read_audit_logs(client, factory):
         "DELETE FROM audit_logs",
     ],
 )
-def test_audit_log_is_append_only(client, factory, db, statement):
+def test_app_user_cannot_change_audit_log(client, factory, db, statement):
     account = factory.account()
     upload(client, account, csv_bytes([("2026-11-01", "Pix", "10.00")]))
 
@@ -261,8 +261,33 @@ def test_audit_log_is_append_only(client, factory, db, statement):
         with db.begin_nested():
             db.execute(text(statement))
 
-    assert "somente inclusao" in str(error.value)
+    assert "permission denied" in str(error.value)
     assert len(events(db, "document.uploaded", company_id=account.company.id)) == 1
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE audit_logs SET action = 'adulterado'",
+        "DELETE FROM audit_logs",
+    ],
+)
+def test_even_table_owner_cannot_change_audit_log(owner_engine, statement):
+    """O gatilho vale tambem para o dono das tabelas (migrations, DBA)."""
+
+    with owner_engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            connection.execute(text(
+                "INSERT INTO audit_logs (id, action) "
+                "VALUES (gen_random_uuid(), 'teste.imutavel')"
+            ))
+            with pytest.raises(DBAPIError) as error:
+                connection.execute(text(statement))
+        finally:
+            transaction.rollback()
+
+    assert "somente inclusao" in str(error.value)
 
 
 def test_match_without_review_has_no_reviewer(client, factory, db, suggested_run):
