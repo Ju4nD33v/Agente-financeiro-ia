@@ -186,9 +186,9 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 |---|---|
 | Estrutura inspecionada, rotas/serviços/modelos/schemas revisados | ✅ (esta auditoria) |
 | Migrations e sincronização modelo × banco | ✅ |
-| Cadastro, login, JWT | ✅ (bug P1) |
+| Cadastro, login, JWT | ✅ (P1 corrigido em `70ef60d`) |
 | Cadastro e gestão de empresas | ✅ |
-| Descoberta de organizações do usuário | ❌ |
+| Descoberta de organizações do usuário | ✅ (`/auth/me`, `e22d9e4`) |
 | Controle de permissões centralizado | 🟡 |
 | Isolamento multi-tenant garantido por banco | 🟡 |
 | Tratamento global de erros e logs | ❌ |
@@ -198,7 +198,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Item | Status |
 |---|---|
 | Upload, validação de arquivo, limite de tamanho | ✅ |
-| Detecção de arquivo reenviado | 🟡 (sem índice único) |
+| Detecção de arquivo reenviado | ✅ (índice único, `bfd39b0`) |
 | CSV | 🟡 (só formato fixo) |
 | OFX | ❌ |
 | XML (NF-e) | ❌ |
@@ -289,7 +289,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 ### Fase 9 — Segurança e LGPD
 | Item | Status |
 |---|---|
-| Proteção de credenciais | 🟡 (`.env` ok; senha do banco no git) |
+| Proteção de credenciais | 🟡 (senha saiu do compose em `d24ebea`; ainda precisa ser trocada, pois está no histórico do git) |
 | Criptografia de dados sensíveis | ❌ |
 | Proteção de tokens | 🟡 (JWT correto; sem revogação/refresh) |
 | Controle de acesso | 🟡 |
@@ -333,6 +333,19 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 
 ---
 
-## 10. Próximo passo
+## 10. Andamento
+
+### Etapa 1 — Correções rápidas (concluída em 30/11/2026)
+| Item | Commit |
+|---|---|
+| P1 — id real da empresa no cadastro | `70ef60d` |
+| P18/P19 — `.gitignore` limpo, `pytest` + `requirements-dev.txt` + `pytest.ini` | `292c935` |
+| S1 — senha do banco fora do `compose.yaml`, porta só em `127.0.0.1`, `.env.example` | `d24ebea` |
+| P5 — índice único `uq_documents_company_hash` + 409 em upload concorrente (migration `5c1e9a0d2b47`) | `bfd39b0` |
+| `/auth/me` com organizações, perfis e empresas | `e22d9e4` |
+
+Pendente da etapa 1: trocar a senha do PostgreSQL (continua no histórico do git) e recriar o contêiner para aplicar a porta em `127.0.0.1`. Limpeza de pacotes sem uso em `requirements.txt` adiada para a etapa de infraestrutura.
+
+## 11. Próximo passo
 
 Executar o item 1 da ordem recomendada (correções rápidas), com testes e um commit por passo, e em seguida o item 2 (testes de integração com PostgreSQL real), que dá segurança para todas as mudanças seguintes.
