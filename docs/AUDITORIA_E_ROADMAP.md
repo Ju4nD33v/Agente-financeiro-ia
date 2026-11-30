@@ -95,7 +95,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 - **P16.** Verificação de acesso à empresa copiada em 4 lugares; mistura de `db.query` (legado) e `select()` (2.0). *(cópias removidas na etapa 3; a mistura de estilos de consulta continua)*
 - **P17.** `ON DELETE CASCADE` empresa → documentos → transações → conciliações apaga histórico auditável. *(mitigado: `audit_logs` não tem chaves estrangeiras e sobrevive às exclusões; a API só desativa empresas)*
 - **P18.** `.gitignore` contém por engano um comando `cat >> .gitignore <<'EOF'`; arquivos `teste_*.csv` soltos na raiz.
-- **P19.** `requirements.txt` sem `pytest`; pacotes sem uso (`psycopg2-binary` junto com `psycopg`, `fastapi-cloud-cli`, OpenTelemetry); sem separação dev/prod.
+- **P19.** `requirements.txt` sem `pytest`; pacotes sem uso (`psycopg2-binary` junto com `psycopg`, `fastapi-cloud-cli`, OpenTelemetry); sem separação dev/prod. *(corrigido em `15bea42`)*
 
 ---
 
@@ -107,12 +107,12 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 | S2 | Isolamento multi-tenant só por filtros manuais; `transactions`, `reconciliation_matches` e `reconciliation_match_items` não têm `tenant_id`/`company_id` | **Crítica** | **Corrigido na etapa 4** (`tenant_id`, RLS, usuário restrito, chaves compostas) |
 | S3 | Aprovação/rejeição sem checagem de papel e sem log de quem decidiu | **Alta** | **Corrigido nas etapas 3 e 4** (acesso por empresa; autor, data e observação registrados) |
 | S4 | Accountant acessa todas as empresas do tenant | **Alta** | **Corrigido na etapa 3** (`membership_companies`) |
-| S5 | Sem rate limiting em login e cadastro | **Alta** | Força bruta e criação em massa de contas |
+| S5 | Sem rate limiting em login e cadastro | **Alta** | **Corrigido na etapa 5** (por IP; com vários processos exige Redis) |
 | S6 | Sem revogação de token (logout, troca de senha, usuário removido continua válido até expirar — mitigado por checar `is_active`) | Média | Token de 30 min, sem refresh |
 | S7 | Documentos financeiros gravados sem criptografia em disco local; diretório com permissão `775` | **Alta** | Usar storage com criptografia (S3 SSE/KMS) e permissão `700` |
 | S8 | Upload valida só a assinatura binária; sem antivírus, sem limite de páginas/pixels (PDF/imagem “bomba” quando OCR existir) | Média | — |
 | S9 | Cadastro revela se o e-mail já existe (409) | Baixa | Enumeração de usuários |
-| S10 | `/docs` e `/openapi.json` públicos; sem CORS, sem cabeçalhos de segurança, sem HTTPS | Média | Configurar por ambiente |
+| S10 | `/docs` e `/openapi.json` públicos; sem CORS, sem cabeçalhos de segurança, sem HTTPS | Média | **Corrigido na etapa 5**, exceto HTTPS (proxy reverso, Fase 11) |
 | S11 | Sem log de auditoria, sem logs estruturados, sem monitoramento | **Alta** | Log de auditoria **corrigido na etapa 4**; logs estruturados e monitoramento ficam para a etapa 5 |
 | S12 | Sem backup automatizado nem teste de restauração | **Alta** | Volume Docker único |
 | S13 | Sem política de retenção/exclusão, sem registro de tratamento, sem termos — LGPD | **Alta** (antes de clientes) | Documentos contêm dados pessoais de terceiros (favorecidos, CPFs) |
@@ -192,7 +192,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Descoberta de organizações do usuário | ✅ (`/auth/me`, `e22d9e4`) |
 | Controle de permissões centralizado | ✅ (`app/permissions.py`, etapa 3) |
 | Isolamento multi-tenant garantido por banco | ✅ (RLS + chaves compostas, etapa 4) |
-| Tratamento global de erros e logs | ❌ |
+| Tratamento global de erros e logs | ✅ (etapa 5) |
 | Testes de integração dos endpoints | ✅ (etapa 2) |
 
 ### Fase 2 — Processamento de documentos
@@ -297,8 +297,8 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Isolamento multi-tenant | ✅ (RLS no PostgreSQL, usuário restrito, chaves compostas) |
 | Validação de uploads | ✅ (falta antivírus e limites para OCR) |
 | SQL Injection | ✅ (só ORM) |
-| Ataques comuns em APIs (CORS, cabeçalhos, enumeração) | ❌ |
-| Rate limiting | ❌ |
+| Ataques comuns em APIs (CORS, cabeçalhos, enumeração) | 🟡 (CORS restrito e cabeçalhos ✅; cadastro ainda revela e-mail existente — S9) |
+| Rate limiting | ✅ (login e cadastro por IP) |
 | Logs de auditoria | ✅ (somente inclusão; falta política de retenção) |
 | Backup e recuperação | ❌ |
 | Retenção e exclusão de dados | ❌ |
@@ -317,19 +317,19 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Integrações, assinaturas | ❌ |
 | Segurança | ❌ |
 | Integração e ponta a ponta | 🟡 (integração ✅; ponta a ponta depende do frontend) |
-| CI | ❌ |
+| CI | 🟡 (workflow pronto e simulado localmente; falta repositório remoto para rodar) |
 
 ### Fase 11 — Infraestrutura e publicação
 | Item | Status |
 |---|---|
 | Docker Compose de desenvolvimento (banco) | ✅ |
-| Dockerfile da aplicação e Compose de produção | ❌ |
-| Configuração por ambiente | 🟡 (`.env` sem validação central) |
+| Dockerfile da aplicação e Compose de produção | 🟡 (Dockerfile ✅ — build real pendente; Compose de produção ❌) |
+| Configuração por ambiente | ✅ (`app/config.py`, validada na inicialização) |
 | Banco de produção, migrações controladas no deploy | ❌ |
 | HTTPS e domínio | ❌ |
 | Deploy backend e frontend | ❌ |
 | Armazenamento seguro de documentos | ❌ |
-| Monitoramento, logs, disponibilidade | ❌ |
+| Monitoramento, logs, disponibilidade | 🟡 (logs JSON, `/health/ready`, Sentry opcional; falta monitor externo de disponibilidade) |
 | Backups automáticos e recuperação | ❌ |
 
 ---
@@ -382,6 +382,25 @@ No ambiente de desenvolvimento: criado o usuário `conciliacao_app`; `.env` pass
 
 Resultado: **196 testes passando e 5 `xfail`** (P7 saiu da lista). Fluxo completo também validado com uma sessão por requisição e commits reais (como em produção).
 
+### Etapa 5 — Infraestrutura mínima de produção (concluída em 30/11/2026)
+| Item | Commit |
+|---|---|
+| Dependências: `requirements.in` + lock limpo (66 → 46 pacotes), `slowapi`, `httpx2` nos testes; `pip-audit` sem vulnerabilidades | `15bea42` |
+| `app/config.py` (pydantic-settings) validando tudo na inicialização | `32e3778` |
+| Logs JSON, `X-Request-ID`, 500 genérico com `request_id` | `05cf8f4` |
+| Correção: Alembic desativava os loggers da aplicação (o commit anterior entrou com 2 testes falhando) | `642394b` |
+| Cabeçalhos de segurança, CORS restrito, docs desligadas em produção, `create_app()` | `6bc7b42` |
+| Rate limiting por IP em login e cadastro (429 + `Retry-After`) | `1efc626` |
+| `/health/ready` e Sentry opcional com dados sensíveis removidos | `fdc577c` |
+| Dockerfile (multi-estágio, sem root, código somente leitura) | `88d3d15` |
+| CI (GitHub Actions) + testes de configuração isolados do ambiente | `4d4ebf4` |
+
+Resultado: **233 testes passando e 5 `xfail`**.
+
+Verificado: a suíte roda num ambiente Python limpo só com o lock; o `CMD` e o `HEALTHCHECK` do Dockerfile foram executados localmente em modo produção (docs 404, HSTS, logs JSON, `/health/ready` 200); o job de testes do CI foi reproduzido num banco vazio com as variáveis do workflow.
+
+**Não verificado:** `docker build` real (sem acesso ao Docker nesta sessão), execução do CI no GitHub (o repositório não tem remoto) e envio real ao Sentry (não há DSN).
+
 ## 11. Próximo passo
 
-Etapa 5 da ordem recomendada: infraestrutura mínima de produção — Dockerfile da API, configuração centralizada (`pydantic-settings`), logs estruturados, tratamento global de erros, rate limiting no login, CORS, cabeçalhos de segurança, Sentry e CI.
+Etapa 6 da ordem recomendada: contas bancárias, períodos e histórico de processamento de documentos (P4, P11), com status de documento real.
