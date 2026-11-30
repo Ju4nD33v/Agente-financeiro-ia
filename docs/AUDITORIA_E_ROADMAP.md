@@ -74,8 +74,8 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 ### Bugs confirmados
 - **P1.** Cadastro `direct_company` retorna `"company": {"id": "None"}` — o id é lido antes do `flush` (`app/routes/auth.py:107`). Confirmado executando `Company(...).id` → `None`.
 - **P2.** A mesma transação pode entrar em matches de várias execuções: `uq_reconciliation_transaction` vale só dentro de uma conciliação (`app/models.py:451`). Rodar duas vezes duplica todas as conciliações.
-- **P3.** Execução com falha é apagada: o `rollback` em `reconciliation_engine.py:679` remove o próprio registro `Reconciliation`; o status `failed` nunca persiste.
-- **P4.** Documento com erro de parse continua `received`; nenhum registro do erro.
+- **P3.** Execução com falha é apagada: o `rollback` em `reconciliation_engine.py:679` remove o próprio registro `Reconciliation`; o status `failed` nunca persiste. *(corrigido em `d1d0026`)*
+- **P4.** Documento com erro de parse continua `received`; nenhum registro do erro. *(corrigido em `d872651`)*
 - **P5.** Upload duplicado simultâneo passa: `ix_documents_company_hash` não é `UNIQUE`. *(corrigido em `bfd39b0`)*
 - **P20.** *(encontrado na etapa 2)* As migrations não criavam a tabela `documents` nem o tipo `document_status` — tinham sido criados fora do Alembic. Um banco novo (produção, CI) falhava na revisão `737f9b3976e8`. *(corrigido em `72a0767`; o teste `test_migrations.py` agora garante que o banco criado só pelas migrations bate com os modelos)*
 
@@ -85,7 +85,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 - **P8.** Regra “provável” exige similaridade ≥ 0,80 e ≤ 1 dia. Descrições reais ficam abaixo: `"PIX ENVIADO JOAO DA SILVA"` × `"Pagamento fornecedor Joao da Silva"` = **0,64**; `"TED 341 0001 ACME LTDA"` × `"NF 1234 ACME LTDA"` = **0,67**. Compensação em fim de semana passa de 1 dia.
 - **P9.** Ambiguidade é salva como `duplicate`; duplicidade dentro do mesmo documento não é detectada; dois pagamentos legítimos idênticos em cada lado são bloqueados em vez de pareados.
 - **P10.** Confiança: “exato” recebe 100 mesmo com descrições sem relação; demais casos usam só similaridade textual.
-- **P11.** Sem conceito de conta bancária nem período; sempre 1 documento × 1 documento.
+- **P11.** Sem conceito de conta bancária nem período; sempre 1 documento × 1 documento. *(conta e período: etapa 6; a conciliação continua 1 extrato × 1 documento contábil)*
 - **P12.** Convenção de sinais indefinida entre extrato e arquivo contábil — afeta a regra de “exato”.
 
 ### Arquitetura e desempenho
@@ -208,8 +208,8 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Interpretação por IA de documentos | ❌ |
 | Normalização (débito/crédito, contraparte, identificadores) | ❌ |
 | Processamento assíncrono | ❌ |
-| Registro de erros e histórico de processamento | ❌ |
-| Conta bancária e período | ❌ |
+| Registro de erros e histórico de processamento | ✅ (`document_processing_runs`, status `error`, reprocessamento) |
+| Conta bancária e período | ✅ (etapa 6) |
 
 ### Fase 3 — Motor de conciliação
 | Item | Status |
@@ -223,7 +223,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Confiança consistente | 🟡 |
 | Impedir conciliação repetida da mesma transação | ❌ |
 | 1:N e N:1 | ❌ |
-| Histórico completo e execuções com falha | 🟡 (decisões auditadas na etapa 4; execução com falha ainda some — P3) |
+| Histórico completo e execuções com falha | ✅ (execuções, decisões e falhas registradas; listagem com filtros) |
 | Aprovação/rejeição humana | 🟡 (só sugestões da IA; registra autor, data e observação) |
 | Conciliação manual e desfazer | ❌ |
 
@@ -246,10 +246,10 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Usuários (convite, perfis, remoção) | ❌ |
 | Recuperação e troca de senha | ❌ |
 | Empresas | ✅ |
-| Documentos | ✅ |
+| Documentos | ✅ (detalhe e histórico de processamento) |
 | Transações | ✅ |
 | Execução de conciliação | ✅ |
-| Listagem de conciliações | ❌ |
+| Listagem de conciliações | ✅ (`GET /reconciliations/`) |
 | Consulta de matches | ✅ |
 | Aprovação/rejeição | 🟡 |
 | Divergências e não identificadas | ❌ |
@@ -401,6 +401,17 @@ Verificado: a suíte roda num ambiente Python limpo só com o lock; o `CMD` e o 
 
 **Não verificado:** `docker build` real (sem acesso ao Docker nesta sessão), execução do CI no GitHub (o repositório não tem remoto) e envio real ao Sentry (não há DSN).
 
+### Etapa 6 — Contas bancárias, períodos e histórico (concluída em 30/11/2026)
+| Item | Commit |
+|---|---|
+| Modelo: `bank_accounts` e `document_processing_runs` (RLS), período/erro nos documentos, documentos/conta/período nas conciliações; dados existentes preenchidos (migration `f2c8a4e17d39`) | `92a49a5` |
+| Auditoria ordenada com `clock_timestamp()` (encontrado pelos testes) | `3fe7a09` |
+| API de contas bancárias | `581fc40` |
+| Conta e período no envio; histórico e falhas de processamento; detalhe do documento — corrige P4 | `d872651` |
+| Conciliação por conta/período, `GET /reconciliations/` e detalhe; falhas no histórico — corrige P3 | `d1d0026` |
+
+Resultado: **261 testes passando e 4 `xfail`** (P2, P6, P8, P9 — todos do motor, etapa 10). O registro da execução com falha também foi validado com sessão real por requisição.
+
 ## 11. Próximo passo
 
-Etapa 6 da ordem recomendada: contas bancárias, períodos e histórico de processamento de documentos (P4, P11), com status de documento real.
+Etapa 7 da ordem recomendada: fila e worker para processamento e IA fora da requisição (P13). Exige decidir o sistema de fila (Celery, RQ ou Dramatiq + Redis).
