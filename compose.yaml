@@ -7,10 +7,12 @@ services:
     environment:
       POSTGRES_DB: conciliacao
       POSTGRES_USER: conciliacao
-      POSTGRES_PASSWORD: juan200803
+      # Definida no arquivo .env (nao versionado).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
 
+    # Publicada somente na maquina local.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
