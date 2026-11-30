@@ -426,6 +426,11 @@ class ReconciliationOut(BaseModel):
     id: UUID
     company_id: UUID
     status: str
+    bank_account_id: UUID | None = None
+    bank_document_id: UUID | None = None
+    accounting_document_id: UUID | None = None
+    period_start: date | None = None
+    period_end: date | None = None
 
     total_bank_transactions: int
     total_accounting_transactions: int
@@ -554,3 +559,23 @@ class ProcessingRunOut(BaseModel):
     transactions_imported: int
     started_at: datetime
     finished_at: datetime
+
+
+class ReconciliationSummaryOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    company_id: UUID
+    status: str
+    bank_account_id: UUID | None
+    bank_document_id: UUID | None
+    accounting_document_id: UUID | None
+    period_start: date | None
+    period_end: date | None
+    created_by: UUID | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    # Quantidade de resultados por situacao (exact, probable, ...).
+    match_counts: dict[str, int]

@@ -380,6 +380,39 @@ def _apply_ai_suggestions(
     return suggested_count
 
 
+def _record_failed_run(db: Session, run_info: dict, tenant_id, error) -> None:
+    """
+    Registra a execucao que falhou (o rollback apagaria tudo).
+    Nao mascara o erro original: se o registro falhar, so e logado.
+    """
+
+    try:
+        failed = Reconciliation(
+            status=ReconciliationStatus.failed,
+            finished_at=datetime.now(timezone.utc),
+            **run_info,
+        )
+        db.add(failed)
+        db.flush()
+
+        record_event(
+            db,
+            action="reconciliation.failed",
+            actor_user_id=run_info["created_by"],
+            tenant_id=tenant_id,
+            company_id=run_info["company_id"],
+            entity_type="reconciliation",
+            entity_id=failed.id,
+            # So o tipo do erro: a mensagem pode conter detalhes internos.
+            details={"error_type": type(error).__name__},
+        )
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        logger.exception("Nao foi possivel registrar a conciliacao com falha.")
+
+
 def execute_reconciliation(
     db: Session,
     company_id: UUID,
@@ -477,15 +510,32 @@ def execute_reconciliation(
             detail="Os dois documentos precisam possuir transações.",
         )
 
+    all_dates = [
+        item.transaction_date
+        for item in bank_transactions + accounting_transactions
+    ]
+
+    started_at = datetime.now(timezone.utc)
+
+    # Dados da execucao, usados tambem para registrar uma falha.
+    run_info = dict(
+        company_id=company_id,
+        created_by=user_id,
+        started_at=started_at,
+        bank_document_id=bank_document_id,
+        accounting_document_id=accounting_document_id,
+        bank_account_id=bank_document.bank_account_id,
+        period_start=min(all_dates),
+        period_end=max(all_dates),
+    )
+
     try:
 
         # 6. Criar execução.
 
         reconciliation = Reconciliation(
-            company_id=company_id,
-            created_by=user_id,
             status=ReconciliationStatus.processing,
-            started_at=datetime.now(timezone.utc),
+            **run_info,
         )
 
         db.add(reconciliation)
@@ -693,6 +743,11 @@ def execute_reconciliation(
             "id": reconciliation.id,
             "company_id": reconciliation.company_id,
             "status": reconciliation.status.value,
+            "bank_account_id": reconciliation.bank_account_id,
+            "bank_document_id": reconciliation.bank_document_id,
+            "accounting_document_id": reconciliation.accounting_document_id,
+            "period_start": reconciliation.period_start,
+            "period_end": reconciliation.period_end,
             "total_bank_transactions": len(bank_transactions),
             "total_accounting_transactions": len(accounting_transactions),
             "exact_matches": exact_matches,
@@ -703,6 +758,7 @@ def execute_reconciliation(
             "suggested_matches": suggested_matches,
         }
 
-    except Exception:
+    except Exception as error:
         db.rollback()
+        _record_failed_run(db, run_info, tenant_id, error)
         raise

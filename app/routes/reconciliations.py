@@ -1,7 +1,8 @@
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit import record_event
@@ -21,6 +22,7 @@ from app.schemas import (
     ReconciliationMatchOut,
     ReconciliationMatchReviewOut,
     ReviewDecisionIn,
+    ReconciliationSummaryOut,
 )
 from app.permissions import CompanyAccess, company_member
 from app.services.reconciliation_engine import execute_reconciliation
@@ -50,6 +52,113 @@ def create_reconciliation(
         bank_document_id=data.bank_document_id,
         accounting_document_id=data.accounting_document_id,
     )
+
+
+def _summaries(db: Session, reconciliations) -> list[dict]:
+    ids = [r.id for r in reconciliations]
+    counts = {r_id: {} for r_id in ids}
+
+    if ids:
+        rows = db.execute(
+            select(
+                ReconciliationMatch.reconciliation_id,
+                ReconciliationMatch.status,
+                func.count(),
+            )
+            .where(ReconciliationMatch.reconciliation_id.in_(ids))
+            .group_by(ReconciliationMatch.reconciliation_id, ReconciliationMatch.status)
+        ).all()
+
+        for reconciliation_id, status, total in rows:
+            counts[reconciliation_id][status.value] = total
+
+    return [
+        {
+            **{
+                field: getattr(r, field)
+                for field in (
+                    "id", "company_id", "bank_account_id", "bank_document_id",
+                    "accounting_document_id", "period_start", "period_end",
+                    "created_by", "started_at", "finished_at", "created_at",
+                )
+            },
+            "status": r.status.value,
+            "match_counts": counts[r.id],
+        }
+        for r in reconciliations
+    ]
+
+
+@router.get(
+    "/",
+    response_model=list[ReconciliationSummaryOut],
+)
+def list_reconciliations(
+    bank_account_id: UUID | None = None,
+    status: str | None = Query(default=None, pattern="^(pending|processing|completed|failed)$"),
+    period_from: date | None = None,
+    period_to: date | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    access: CompanyAccess = Depends(company_member),
+    db: Session = Depends(get_db),
+):
+    if period_from and period_to and period_from > period_to:
+        raise HTTPException(
+            status_code=422,
+            detail="A data inicial não pode ser posterior à data final.",
+        )
+
+    query = select(Reconciliation).where(Reconciliation.company_id == access.company_id)
+
+    if bank_account_id:
+        query = query.where(Reconciliation.bank_account_id == bank_account_id)
+
+    if status:
+        query = query.where(Reconciliation.status == status)
+
+    # Periodos que se sobrepoem ao intervalo pedido.
+    if period_from:
+        query = query.where(Reconciliation.period_end >= period_from)
+
+    if period_to:
+        query = query.where(Reconciliation.period_start <= period_to)
+
+    reconciliations = db.scalars(
+        query
+        # Mais recentes primeiro (inicio real da execucao).
+        .order_by(
+            Reconciliation.started_at.desc().nulls_last(),
+            Reconciliation.created_at.desc(),
+            Reconciliation.id,
+        )
+        .offset(offset)
+        .limit(limit)
+    ).all()
+
+    return _summaries(db, reconciliations)
+
+
+@router.get(
+    "/{reconciliation_id}",
+    response_model=ReconciliationSummaryOut,
+)
+def read_reconciliation(
+    reconciliation_id: UUID,
+    access: CompanyAccess = Depends(company_member),
+    db: Session = Depends(get_db),
+):
+    reconciliation = db.scalar(
+        select(Reconciliation).where(
+            Reconciliation.id == reconciliation_id,
+            Reconciliation.company_id == access.company_id,
+        )
+    )
+
+    if reconciliation is None:
+        raise HTTPException(status_code=404, detail="Conciliação não encontrada.")
+
+    return _summaries(db, [reconciliation])[0]
 
 
 @router.get(
