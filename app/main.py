@@ -15,6 +15,7 @@ from slowapi.errors import RateLimitExceeded
 from app.rate_limit import limiter, rate_limit_exceeded
 from app.routes import documents
 from app.routes.audit import router as audit_router
+from app.routes.bank_accounts import router as bank_accounts_router
 from app.routes.auth import router as auth_router
 from app.routes.companies import router as companies_router
 from app.routes.reconciliations import router as reconciliations_router
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(transactions_router)
     application.include_router(tenants_router)
     application.include_router(audit_router)
+    application.include_router(bank_accounts_router)
 
     @application.get("/health", tags=["Saude"])
     def verificar_sistema():
