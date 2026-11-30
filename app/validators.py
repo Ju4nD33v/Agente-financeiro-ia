@@ -4,7 +4,9 @@ from pathlib import Path
 import defusedxml.ElementTree as ET
 from fastapi import HTTPException
 
-MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
+from app.config import get_settings
+
+MAX_FILE_SIZE_BYTES = get_settings().max_upload_bytes
 
 ALLOWED_EXTENSIONS = {
     ".pdf": "application/pdf",

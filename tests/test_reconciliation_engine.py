@@ -1,6 +1,10 @@
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from pydantic import SecretStr
+
+from app.config import get_settings
 from uuid import uuid4
 from datetime import date
 
@@ -59,7 +63,7 @@ class TestAIReconciliationIntegration(unittest.TestCase):
             self.accounting_id: self.accounting_transaction
         }
 
-    @patch.dict("os.environ", {"AI_RECONCILIATION_ENABLED": "false"})
+    @patch.multiple(get_settings(), ai_reconciliation_enabled=False)
     @patch("app.services.reconciliation_engine.request_ai_suggestions")
     def test_disabled_ai_does_not_call_api(self, mock_request):
         result = _apply_ai_suggestions(
@@ -72,13 +76,11 @@ class TestAIReconciliationIntegration(unittest.TestCase):
         self.assertEqual(result, 0)
         mock_request.assert_not_called()
 
-    @patch.dict(
-        "os.environ",
-        {
-            "AI_RECONCILIATION_ENABLED": "true",
-            "OPENAI_API_KEY": "test-key",
-            "OPENAI_MODEL": "test-model",
-        },
+    @patch.multiple(
+        get_settings(),
+        ai_reconciliation_enabled=True,
+        openai_api_key=SecretStr("test-key"),
+        openai_model="test-model",
     )
     @patch("app.services.reconciliation_engine._save_match")
     @patch("app.services.reconciliation_engine.request_ai_suggestions")
@@ -117,13 +119,11 @@ class TestAIReconciliationIntegration(unittest.TestCase):
         self.assertEqual(saved_match["rule"], "ai_suggestion")
         self.assertEqual(saved_match["confidence"], 95)
 
-    @patch.dict(
-        "os.environ",
-        {
-            "AI_RECONCILIATION_ENABLED": "true",
-            "OPENAI_API_KEY": "test-key",
-            "OPENAI_MODEL": "test-model",
-        },
+    @patch.multiple(
+        get_settings(),
+        ai_reconciliation_enabled=True,
+        openai_api_key=SecretStr("test-key"),
+        openai_model="test-model",
     )
     @patch("app.services.reconciliation_engine._save_match")
     @patch(

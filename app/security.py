@@ -1,5 +1,4 @@
 
-import os
 import uuid
 
 from datetime import datetime, timedelta, timezone
@@ -7,8 +6,6 @@ from datetime import datetime, timedelta, timezone
 import jwt
 
 from jwt.exceptions import InvalidTokenError
-
-from dotenv import load_dotenv
 
 from pwdlib import PasswordHash
 
@@ -21,36 +18,18 @@ from fastapi.security import (
 
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.models import User
 
 
-load_dotenv()
+_settings = get_settings()
 
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+JWT_SECRET_KEY = _settings.jwt_secret_key.get_secret_value()
 
-JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+JWT_ALGORITHM = _settings.jwt_algorithm
 
-ACCESS_TOKEN_EXPIRE_MINUTES = int(
-    os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
-)
-
-if not JWT_SECRET_KEY:
-    raise RuntimeError(
-        "JWT_SECRET_KEY nao foi configurada no arquivo .env"
-    )
-
-
-if JWT_ALGORITHM != "HS256":
-    raise RuntimeError(
-        "Algoritmo JWT nao permitido nesta configuracao."
-    )
-
-
-if ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
-    raise RuntimeError(
-        "O tempo de validade do token precisa ser positivo."
-    )
+ACCESS_TOKEN_EXPIRE_MINUTES = _settings.access_token_expire_minutes
 
 
 password_hash = PasswordHash.recommended()

@@ -15,6 +15,7 @@ from urllib.parse import quote
 from fastapi.responses import Response
 
 from app.audit import record_event
+from app.config import get_settings
 from app.database import get_db
 from app.models import (
     Document,
@@ -28,7 +29,7 @@ from app.storage import LocalStorage
 from app.validators import MAX_FILE_SIZE_BYTES, validate_and_identify_file
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
-storage = LocalStorage(base_dir="private_storage")
+storage = LocalStorage(base_dir=get_settings().storage_dir)
 
 
 
@@ -40,7 +41,7 @@ async def _read_bounded(file: UploadFile, max_bytes: int) -> bytes:
         if total > max_bytes:
             raise HTTPException(
                 status_code=413,
-                detail="Arquivo excede o limite de 10 MB.",
+                detail=f"Arquivo excede o limite de {max_bytes // (1024 * 1024)} MB.",
             )
         chunks.append(chunk)
     return b"".join(chunks)
