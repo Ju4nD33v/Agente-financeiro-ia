@@ -81,7 +81,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 
 ### Lacunas de regra de negócio
 - **P6.** Revisão só para `suggested` (`reconciliations.py:184`). Os casos que mais precisam de humano (`probable`, `divergent`, ambíguos) não podem ser decididos. Rejeitar não devolve as transações para nova tentativa.
-- **P7.** Matches não guardam `reviewed_by`, `reviewed_at`, motivo — não há trilha de auditoria.
+- **P7.** Matches não guardam `reviewed_by`, `reviewed_at`, motivo — não há trilha de auditoria. *(corrigido em `1c9f651`)*
 - **P8.** Regra “provável” exige similaridade ≥ 0,80 e ≤ 1 dia. Descrições reais ficam abaixo: `"PIX ENVIADO JOAO DA SILVA"` × `"Pagamento fornecedor Joao da Silva"` = **0,64**; `"TED 341 0001 ACME LTDA"` × `"NF 1234 ACME LTDA"` = **0,67**. Compensação em fim de semana passa de 1 dia.
 - **P9.** Ambiguidade é salva como `duplicate`; duplicidade dentro do mesmo documento não é detectada; dois pagamentos legítimos idênticos em cada lado são bloqueados em vez de pareados.
 - **P10.** Confiança: “exato” recebe 100 mesmo com descrições sem relação; demais casos usam só similaridade textual.
@@ -93,7 +93,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 - **P14.** Validação da IA tudo-ou-nada: uma sugestão inválida descarta todas.
 - **P15.** Comparação O(n×m) com `SequenceMatcher`: 5.000 × 5.000 linhas = 25 milhões de comparações por etapa.
 - **P16.** Verificação de acesso à empresa copiada em 4 lugares; mistura de `db.query` (legado) e `select()` (2.0). *(cópias removidas na etapa 3; a mistura de estilos de consulta continua)*
-- **P17.** `ON DELETE CASCADE` empresa → documentos → transações → conciliações apaga histórico auditável.
+- **P17.** `ON DELETE CASCADE` empresa → documentos → transações → conciliações apaga histórico auditável. *(mitigado: `audit_logs` não tem chaves estrangeiras e sobrevive às exclusões; a API só desativa empresas)*
 - **P18.** `.gitignore` contém por engano um comando `cat >> .gitignore <<'EOF'`; arquivos `teste_*.csv` soltos na raiz.
 - **P19.** `requirements.txt` sem `pytest`; pacotes sem uso (`psycopg2-binary` junto com `psycopg`, `fastapi-cloud-cli`, OpenTelemetry); sem separação dev/prod.
 
@@ -104,8 +104,8 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 | # | Risco | Gravidade | Situação atual |
 |---|---|---|---|
 | S1 | Senha do PostgreSQL versionada em `compose.yaml` (commit `626ef73`) e porta 5432 publicada em todas as interfaces | **Crítica** | Trocar a senha, mover para `.env`, publicar só em `127.0.0.1` |
-| S2 | Isolamento multi-tenant só por filtros manuais; `transactions`, `reconciliation_matches` e `reconciliation_match_items` não têm `tenant_id`/`company_id` | **Crítica** | Uma consulta nova sem `join` vaza dados. Recomendado: `tenant_id` + Row-Level Security |
-| S3 | Aprovação/rejeição sem checagem de papel e sem log de quem decidiu | **Alta** | Qualquer membro do tenant decide |
+| S2 | Isolamento multi-tenant só por filtros manuais; `transactions`, `reconciliation_matches` e `reconciliation_match_items` não têm `tenant_id`/`company_id` | **Crítica** | **Corrigido na etapa 4** (`tenant_id`, RLS, usuário restrito, chaves compostas) |
+| S3 | Aprovação/rejeição sem checagem de papel e sem log de quem decidiu | **Alta** | **Corrigido nas etapas 3 e 4** (acesso por empresa; autor, data e observação registrados) |
 | S4 | Accountant acessa todas as empresas do tenant | **Alta** | **Corrigido na etapa 3** (`membership_companies`) |
 | S5 | Sem rate limiting em login e cadastro | **Alta** | Força bruta e criação em massa de contas |
 | S6 | Sem revogação de token (logout, troca de senha, usuário removido continua válido até expirar — mitigado por checar `is_active`) | Média | Token de 30 min, sem refresh |
@@ -113,7 +113,7 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 | S8 | Upload valida só a assinatura binária; sem antivírus, sem limite de páginas/pixels (PDF/imagem “bomba” quando OCR existir) | Média | — |
 | S9 | Cadastro revela se o e-mail já existe (409) | Baixa | Enumeração de usuários |
 | S10 | `/docs` e `/openapi.json` públicos; sem CORS, sem cabeçalhos de segurança, sem HTTPS | Média | Configurar por ambiente |
-| S11 | Sem log de auditoria, sem logs estruturados, sem monitoramento | **Alta** | Exigência de auditoria e LGPD |
+| S11 | Sem log de auditoria, sem logs estruturados, sem monitoramento | **Alta** | Log de auditoria **corrigido na etapa 4**; logs estruturados e monitoramento ficam para a etapa 5 |
 | S12 | Sem backup automatizado nem teste de restauração | **Alta** | Volume Docker único |
 | S13 | Sem política de retenção/exclusão, sem registro de tratamento, sem termos — LGPD | **Alta** (antes de clientes) | Documentos contêm dados pessoais de terceiros (favorecidos, CPFs) |
 | S14 | Dados enviados à OpenAI sem minimização e sem registro | Média | Definir base legal, contrato (DPA) e o que pode ser enviado |
@@ -191,7 +191,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Cadastro e gestão de empresas | ✅ |
 | Descoberta de organizações do usuário | ✅ (`/auth/me`, `e22d9e4`) |
 | Controle de permissões centralizado | ✅ (`app/permissions.py`, etapa 3) |
-| Isolamento multi-tenant garantido por banco | 🟡 |
+| Isolamento multi-tenant garantido por banco | ✅ (RLS + chaves compostas, etapa 4) |
 | Tratamento global de erros e logs | ❌ |
 | Testes de integração dos endpoints | ✅ (etapa 2) |
 
@@ -223,8 +223,8 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Confiança consistente | 🟡 |
 | Impedir conciliação repetida da mesma transação | ❌ |
 | 1:N e N:1 | ❌ |
-| Histórico completo e execuções com falha | ❌ |
-| Aprovação/rejeição humana | 🟡 (só sugestões da IA) |
+| Histórico completo e execuções com falha | 🟡 (decisões auditadas na etapa 4; execução com falha ainda some — P3) |
+| Aprovação/rejeição humana | 🟡 (só sugestões da IA; registra autor, data e observação) |
 | Conciliação manual e desfazer | ❌ |
 
 ### Fase 4 — Integração com IA
@@ -253,7 +253,7 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Consulta de matches | ✅ |
 | Aprovação/rejeição | 🟡 |
 | Divergências e não identificadas | ❌ |
-| Histórico de operações | ❌ |
+| Histórico de operações | ✅ (`GET /tenants/{id}/audit-logs`) |
 | Dashboard | ❌ |
 | Relatórios e exportação | ❌ |
 
@@ -294,12 +294,12 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 | Criptografia de dados sensíveis | ❌ |
 | Proteção de tokens | 🟡 (JWT correto; sem revogação/refresh) |
 | Controle de acesso | ✅ (perfis validados, acesso por empresa; falta perfil somente leitura) |
-| Isolamento multi-tenant | 🟡 |
+| Isolamento multi-tenant | ✅ (RLS no PostgreSQL, usuário restrito, chaves compostas) |
 | Validação de uploads | ✅ (falta antivírus e limites para OCR) |
 | SQL Injection | ✅ (só ORM) |
 | Ataques comuns em APIs (CORS, cabeçalhos, enumeração) | ❌ |
 | Rate limiting | ❌ |
-| Logs de auditoria | ❌ |
+| Logs de auditoria | ✅ (somente inclusão; falta política de retenção) |
 | Backup e recuperação | ❌ |
 | Retenção e exclusão de dados | ❌ |
 | Adequação à LGPD | ❌ |
@@ -369,6 +369,19 @@ Resultado: **138 testes passando e 6 `xfail`** (bugs conhecidos P2, P4, P6, P7, 
 
 Resultado: **168 testes passando e 6 `xfail`**. S4 e P16 corrigidos. S3 (quem pode aprovar): todos os perfis atuais podem revisar conciliações, o que é intencional para accountants; a falta de registro de quem decidiu (P7) segue para a etapa 4.
 
+### Etapa 4 — Isolamento no banco e auditoria (concluída em 30/11/2026)
+| Item | Commit |
+|---|---|
+| `audit_logs` somente inclusão (gatilho) e campos de revisão nos matches (migration `c4d2e8a71f05`) | `afe6f1c` |
+| `app/audit.py`, eventos em todas as operações sensíveis, observação na revisão, `GET /tenants/{id}/audit-logs` — corrige P7 | `1c9f651` |
+| `tenant_id` + chaves compostas em 5 tabelas, preenchido pela sessão; dados existentes migrados (migration `d7a1f3c95b62`) | `ee1804d` |
+| Row-Level Security, papel `conciliacao_app_role`, `scripts/create_app_db_user.py`, migrations com usuário dono (migration `e5b9c2d48a13`) | `4316457` |
+| Testes de isolamento por SQL direto | `9ad9eb8` |
+
+No ambiente de desenvolvimento: criado o usuário `conciliacao_app`; `.env` passou a ter `DATABASE_URL` (aplicação, restrito) e `MIGRATION_DATABASE_URL` (dono). Verificado com o usuário restrito: sem organização, 0 linhas; cada organização vê só as suas.
+
+Resultado: **196 testes passando e 5 `xfail`** (P7 saiu da lista). Fluxo completo também validado com uma sessão por requisição e commits reais (como em produção).
+
 ## 11. Próximo passo
 
-Etapa 4 da ordem recomendada: isolamento reforçado no banco (`tenant_id` nas tabelas de dados + Row-Level Security), tabela `audit_log` e campos de revisão nos matches (S2, S11, P7).
+Etapa 5 da ordem recomendada: infraestrutura mínima de produção — Dockerfile da API, configuração centralizada (`pydantic-settings`), logs estruturados, tratamento global de erros, rate limiting no login, CORS, cabeçalhos de segurança, Sentry e CI.
