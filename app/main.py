@@ -1,6 +1,8 @@
 from fastapi import FastAPI
 
 from app.audit import audit_request_context
+from app.config import get_settings
+from app.observability import configure_logging, request_context
 
 from app.routes.reconciliations import router as reconciliations_router
 
@@ -16,6 +18,10 @@ from app.routes.tenants import router as tenants_router
 
 from app.routes.audit import router as audit_router
 
+settings = get_settings()
+
+configure_logging(settings)
+
 app = FastAPI(
     title="Agente de Conciliacao Bancaria IA",
     description="API para automacao de conciliacao bancaria",
@@ -25,6 +31,10 @@ app = FastAPI(
 
 # Disponibiliza IP e user-agent para o registro de auditoria.
 app.middleware("http")(audit_request_context)
+
+# Mais externo (registrado por ultimo): request_id, log de acesso
+# e resposta generica para erros nao tratados.
+app.middleware("http")(request_context)
 
 
 app.include_router(documents.router)
