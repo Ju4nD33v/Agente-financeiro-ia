@@ -4,6 +4,7 @@ from enum import Enum as PyEnum
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -14,7 +15,8 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
-    func
+    func,
+    true
 )
 
 from sqlalchemy.dialects.postgresql import UUID
@@ -98,6 +100,14 @@ class User(Base):
 
 
 
+class MembershipRole(str, PyEnum):
+    """Perfis de acesso, do maior para o menor."""
+
+    owner = "owner"
+    admin = "admin"
+    accountant = "accountant"
+
+
 class Membership(Base):
 
     __tablename__ = "memberships"
@@ -107,6 +117,10 @@ class Membership(Base):
             "tenant_id",
             "user_id",
             name="uq_membership_tenant_user"
+        ),
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'accountant')",
+            name="ck_memberships_role"
         ),
     )
 
@@ -133,6 +147,55 @@ class Membership(Base):
     role = Column(
         String(30),
         nullable=False
+    )
+
+    # Para accountants: True acessa todas as empresas da organizacao;
+    # False acessa somente as empresas em membership_companies.
+    # Owner e admin sempre acessam todas.
+    all_companies = Column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true()
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+
+class MembershipCompany(Base):
+    """Empresas liberadas para um vinculo com acesso restrito."""
+
+    __tablename__ = "membership_companies"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "membership_id",
+            "company_id",
+            name="uq_membership_company"
+        ),
+    )
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    membership_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("memberships.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    company_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
     )
 
     created_at = Column(
