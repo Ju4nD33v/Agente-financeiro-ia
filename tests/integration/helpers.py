@@ -182,3 +182,19 @@ def upload_and_process(client, account, rows, source="bank", company=None):
     )
     assert processed.status_code == 200, processed.text
     return document_id
+
+
+def create_bank_account(client, account, company=None, **overrides):
+    data = {
+        "bank_code": "341",
+        "bank_name": "Itau",
+        "branch": "0001",
+        "account_number": f"{uuid.uuid4().int % 10**6:06d}-1",
+        "account_type": "checking",
+    }
+    data.update(overrides)
+    response = client.post(
+        "/bank-accounts/", headers=account.company_headers(company), json=data
+    )
+    assert response.status_code == 201, response.text
+    return response.json()

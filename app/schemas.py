@@ -452,3 +452,90 @@ class AuditLogOut(BaseModel):
     ip_address: str | None
     user_agent: str | None
     created_at: datetime
+
+
+# ---------- contas bancarias
+
+def _digits_with_check(value: str, max_digits: int, label: str) -> str:
+    """Aceita '1234', '1234-5', '12.345-X'; guarda sem pontos/espacos."""
+
+    normalized = re.sub(r"[.\s]", "", value).upper()
+
+    if not re.fullmatch(rf"\d{{1,{max_digits}}}(-?[0-9X])?", normalized):
+        raise ValueError(f"{label} inválido.")
+
+    return normalized
+
+
+class BankAccountCreateIn(BaseModel):
+
+    bank_code: str = Field(description="Código COMPE com 3 dígitos (ex.: 001, 341).")
+    bank_name: str | None = Field(default=None, max_length=100)
+    branch: str
+    account_number: str
+    account_type: Literal["checking", "savings", "payment", "investment"] = "checking"
+    nickname: str | None = Field(default=None, max_length=100)
+
+    @field_validator("bank_code")
+    @classmethod
+    def validate_bank_code(cls, value):
+        value = value.strip()
+        if not re.fullmatch(r"\d{3}", value):
+            raise ValueError("Código do banco deve ter 3 dígitos.")
+        return value
+
+    @field_validator("branch")
+    @classmethod
+    def validate_branch(cls, value):
+        return _digits_with_check(value, 6, "Agência")
+
+    @field_validator("account_number")
+    @classmethod
+    def validate_account_number(cls, value):
+        return _digits_with_check(value, 15, "Número da conta")
+
+    @field_validator("bank_name", "nickname")
+    @classmethod
+    def strip_optional(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class BankAccountUpdateIn(BaseModel):
+    """Banco, agencia e numero nao mudam: crie outra conta."""
+
+    bank_name: str | None = Field(default=None, max_length=100)
+    nickname: str | None = Field(default=None, max_length=100)
+    account_type: Literal["checking", "savings", "payment", "investment"] | None = None
+
+    @field_validator("bank_name", "nickname")
+    @classmethod
+    def strip_optional(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @model_validator(mode="after")
+    def require_field(self):
+        if not self.model_fields_set:
+            raise ValueError("Informe pelo menos um campo para atualizar.")
+        if "account_type" in self.model_fields_set and self.account_type is None:
+            raise ValueError("O tipo de conta não pode ser nulo.")
+        return self
+
+
+class BankAccountOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    company_id: UUID
+    bank_code: str
+    bank_name: str | None
+    branch: str
+    account_number: str
+    account_type: str
+    nickname: str | None
+    is_active: bool
+    created_at: datetime
