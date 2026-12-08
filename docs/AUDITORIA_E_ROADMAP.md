@@ -73,25 +73,25 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 
 ### Bugs confirmados
 - **P1.** Cadastro `direct_company` retorna `"company": {"id": "None"}` — o id é lido antes do `flush` (`app/routes/auth.py:107`). Confirmado executando `Company(...).id` → `None`.
-- **P2.** A mesma transação pode entrar em matches de várias execuções: `uq_reconciliation_transaction` vale só dentro de uma conciliação (`app/models.py:451`). Rodar duas vezes duplica todas as conciliações.
+- **P2.** A mesma transação pode entrar em matches de várias execuções: `uq_reconciliation_transaction` vale só dentro de uma conciliação (`app/models.py:451`). Rodar duas vezes duplica todas as conciliações. *(corrigido em `0403a6e`: transações conciliadas ficam bloqueadas; repetir dá 409 e `rerun` trata só as pendências)*
 - **P3.** Execução com falha é apagada: o `rollback` em `reconciliation_engine.py:679` remove o próprio registro `Reconciliation`; o status `failed` nunca persiste. *(corrigido em `d1d0026`)*
 - **P4.** Documento com erro de parse continua `received`; nenhum registro do erro. *(corrigido em `d872651`)*
 - **P5.** Upload duplicado simultâneo passa: `ix_documents_company_hash` não é `UNIQUE`. *(corrigido em `bfd39b0`)*
 - **P20.** *(encontrado na etapa 2)* As migrations não criavam a tabela `documents` nem o tipo `document_status` — tinham sido criados fora do Alembic. Um banco novo (produção, CI) falhava na revisão `737f9b3976e8`. *(corrigido em `72a0767`; o teste `test_migrations.py` agora garante que o banco criado só pelas migrations bate com os modelos)*
 
 ### Lacunas de regra de negócio
-- **P6.** Revisão só para `suggested` (`reconciliations.py:184`). Os casos que mais precisam de humano (`probable`, `divergent`, ambíguos) não podem ser decididos. Rejeitar não devolve as transações para nova tentativa.
+- **P6.** Revisão só para `suggested` (`reconciliations.py:184`). Os casos que mais precisam de humano (`probable`, `divergent`, ambíguos) não podem ser decididos. Rejeitar não devolve as transações para nova tentativa. *(corrigido em `0403a6e`)*
 - **P7.** Matches não guardam `reviewed_by`, `reviewed_at`, motivo — não há trilha de auditoria. *(corrigido em `1c9f651`)*
-- **P8.** Regra “provável” exige similaridade ≥ 0,80 e ≤ 1 dia. Descrições reais ficam abaixo: `"PIX ENVIADO JOAO DA SILVA"` × `"Pagamento fornecedor Joao da Silva"` = **0,64**; `"TED 341 0001 ACME LTDA"` × `"NF 1234 ACME LTDA"` = **0,67**. Compensação em fim de semana passa de 1 dia.
-- **P9.** Ambiguidade é salva como `duplicate`; duplicidade dentro do mesmo documento não é detectada; dois pagamentos legítimos idênticos em cada lado são bloqueados em vez de pareados.
-- **P10.** Confiança: “exato” recebe 100 mesmo com descrições sem relação; demais casos usam só similaridade textual.
+- **P8.** Regra “provável” exige similaridade ≥ 0,80 e ≤ 1 dia. Descrições reais ficam abaixo: `"PIX ENVIADO JOAO DA SILVA"` × `"Pagamento fornecedor Joao da Silva"` = **0,64**; `"TED 341 0001 ACME LTDA"` × `"NF 1234 ACME LTDA"` = **0,67**. Compensação em fim de semana passa de 1 dia. *(corrigido em `0403a6e`: similaridade por tokens, CPF/CNPJ e janela de 3 dias)*
+- **P9.** Ambiguidade é salva como `duplicate`; duplicidade dentro do mesmo documento não é detectada; dois pagamentos legítimos idênticos em cada lado são bloqueados em vez de pareados. *(corrigido em `0403a6e`)*
+- **P10.** Confiança: “exato” recebe 100 mesmo com descrições sem relação; demais casos usam só similaridade textual. *(corrigido em `0403a6e`)*
 - **P11.** Sem conceito de conta bancária nem período; sempre 1 documento × 1 documento. *(conta e período: etapa 6; a conciliação continua 1 extrato × 1 documento contábil)*
-- **P12.** Convenção de sinais indefinida entre extrato e arquivo contábil — afeta a regra de “exato”.
+- **P12.** Convenção de sinais indefinida entre extrato e arquivo contábil — afeta a regra de “exato”. *(corrigido em `0403a6e`: `accounting_sign` auto/same/inverted)*
 
 ### Arquitetura e desempenho
 - **P13.** Chamada HTTP à IA dentro da transação do banco, até 30 s, com todas as transações restantes num único prompt (estoura contexto em extratos grandes).
 - **P14.** Validação da IA tudo-ou-nada: uma sugestão inválida descarta todas.
-- **P15.** Comparação O(n×m) com `SequenceMatcher`: 5.000 × 5.000 linhas = 25 milhões de comparações por etapa.
+- **P15.** Comparação O(n×m) com `SequenceMatcher`: 5.000 × 5.000 linhas = 25 milhões de comparações por etapa. *(corrigido em `0403a6e`: candidatos indexados por valor e data)*
 - **P16.** Verificação de acesso à empresa copiada em 4 lugares; mistura de `db.query` (legado) e `select()` (2.0). *(cópias removidas na etapa 3; a mistura de estilos de consulta continua)*
 - **P17.** `ON DELETE CASCADE` empresa → documentos → transações → conciliações apaga histórico auditável. *(mitigado: `audit_logs` não tem chaves estrangeiras e sobrevive às exclusões; a API só desativa empresas)*
 - **P18.** `.gitignore` contém por engano um comando `cat >> .gitignore <<'EOF'`; arquivos `teste_*.csv` soltos na raiz.
@@ -108,15 +108,15 @@ Legenda de status: ✅ pronto · 🟡 parcial · ❌ não existe
 | S3 | Aprovação/rejeição sem checagem de papel e sem log de quem decidiu | **Alta** | **Corrigido nas etapas 3 e 4** (acesso por empresa; autor, data e observação registrados) |
 | S4 | Accountant acessa todas as empresas do tenant | **Alta** | **Corrigido na etapa 3** (`membership_companies`) |
 | S5 | Sem rate limiting em login e cadastro | **Alta** | **Corrigido na etapa 5** (por IP; com vários processos exige Redis) |
-| S6 | Sem revogação de token (logout, troca de senha, usuário removido continua válido até expirar — mitigado por checar `is_active`) | Média | Token de 30 min, sem refresh |
+| S6 | Sem revogação de token (logout, troca de senha, usuário removido continua válido até expirar — mitigado por checar `is_active`) | Média | **Corrigido na etapa 14** (refresh rotativo, `token_version`, logout global) |
 | S7 | Documentos financeiros gravados sem criptografia em disco local; diretório com permissão `775` | **Alta** | Usar storage com criptografia (S3 SSE/KMS) e permissão `700` |
 | S8 | Upload valida só a assinatura binária; sem antivírus, sem limite de páginas/pixels (PDF/imagem “bomba” quando OCR existir) | Média | — |
 | S9 | Cadastro revela se o e-mail já existe (409) | Baixa | Enumeração de usuários |
 | S10 | `/docs` e `/openapi.json` públicos; sem CORS, sem cabeçalhos de segurança, sem HTTPS | Média | **Corrigido na etapa 5**, exceto HTTPS (proxy reverso, Fase 11) |
 | S11 | Sem log de auditoria, sem logs estruturados, sem monitoramento | **Alta** | Log de auditoria **corrigido na etapa 4**; logs estruturados e monitoramento ficam para a etapa 5 |
-| S12 | Sem backup automatizado nem teste de restauração | **Alta** | Volume Docker único |
+| S12 | Sem backup automatizado nem teste de restauração | **Alta** | **Corrigido na etapa 16** (`scripts/backup.sh`/`restore.sh`, restauração testada; falta agendar no servidor) |
 | S13 | Sem política de retenção/exclusão, sem registro de tratamento, sem termos — LGPD | **Alta** (antes de clientes) | Documentos contêm dados pessoais de terceiros (favorecidos, CPFs) |
-| S14 | Dados enviados à OpenAI sem minimização e sem registro | Média | Definir base legal, contrato (DPA) e o que pode ser enviado |
+| S14 | Dados enviados à OpenAI sem minimização e sem registro | Média | Uso registrado em `ai_usage_logs` e `store: false` (etapas 7 e 12); base legal e DPA continuam pendentes |
 | S15 | Política de senha mínima (8 caracteres, sem checagem de senhas vazadas) | Baixa | — |
 
 Pontos positivos verificados: nenhum SQL montado com strings (só ORM); XML com `defusedxml`; storage com proteção contra path traversal; Argon2; JWT com algoritmo fixo, `exp`/`sub`/`type` obrigatórios; `.env` nunca commitado e com permissão `600`; segredo JWT com 64 caracteres; IA com dados delimitados e saída validada contra IDs e valores reais.
@@ -198,139 +198,136 @@ A ordem prioriza segurança e modelo de dados, porque todo o resto depende deles
 ### Fase 2 — Processamento de documentos
 | Item | Status |
 |---|---|
-| Upload, validação de arquivo, limite de tamanho | ✅ |
-| Detecção de arquivo reenviado | ✅ (índice único, `bfd39b0`) |
-| CSV | 🟡 (só formato fixo) |
-| OFX | ❌ |
-| XML (NF-e) | ❌ |
-| PDF com texto | ❌ |
-| PDF escaneado / JPG / PNG (OCR) | ❌ |
-| Interpretação por IA de documentos | ❌ |
-| Normalização (débito/crédito, contraparte, identificadores) | ❌ |
-| Processamento assíncrono | ❌ |
-| Registro de erros e histórico de processamento | ✅ (`document_processing_runs`, status `error`, reprocessamento) |
-| Conta bancária e período | ✅ (etapa 6) |
+| Upload, validação de arquivo, limite de tamanho | ✅ (inclui XLSX/XLS por assinatura do arquivo) |
+| Detecção de arquivo reenviado | ✅ |
+| CSV | ✅ (delimitador e cabeçalhos detectados, formatos BR e internacional, D/C) |
+| OFX | ✅ (FITID, conta, saldo; avisa FITID duplicado e conta diferente) |
+| XLSX / XLS | ✅ (limites contra zip bomb) |
+| XML (NF-e, NFC-e, NFS-e nacional e ABRASF) | ✅ (inclui IBS/CBS da reforma) |
+| PDF com texto (extrato, boleto, comprovante, DANFE) | ✅ (boleto pela linha digitável; extrato e DANFE com conferência) |
+| PDF escaneado / JPG / PNG | ✅ com IA multimodal opcional; sem IA vai para conferência manual |
+| Normalização (débito/crédito, contraparte, CPF/CNPJ, identificadores) | ✅ |
+| Conferência humana de extrações incertas | ✅ (`/extraction`, `/confirm`, `/discard-extraction`) |
+| Processamento assíncrono | 🟡 (síncrono na requisição; sincronizações rodam no worker) |
+| Registro de erros e histórico de processamento | ✅ |
+| Conta bancária e período | ✅ |
 
 ### Fase 3 — Motor de conciliação
 | Item | Status |
 |---|---|
-| Correspondência exata | ✅ (só data + valor) |
-| Correspondência provável | 🟡 (limiar alto demais) |
-| Divergências | 🟡 |
-| Duplicidades | 🟡 (confunde com ambiguidade; não detecta intra-documento) |
-| Tratamento de ambiguidade | 🟡 (bloqueia em vez de resolver) |
-| Justificativas | 🟡 (texto fixo, sem evidências) |
-| Confiança consistente | 🟡 |
-| Impedir conciliação repetida da mesma transação | ❌ |
-| 1:N e N:1 | ❌ |
-| Histórico completo e execuções com falha | ✅ (execuções, decisões e falhas registradas; listagem com filtros) |
-| Aprovação/rejeição humana | 🟡 (só sugestões da IA; registra autor, data e observação) |
-| Conciliação manual e desfazer | ❌ |
+| Correspondência exata | ✅ |
+| Correspondência provável | ✅ (descrição por tokens, CPF/CNPJ da contraparte, data ±3 dias) |
+| Divergências | ✅ |
+| Duplicidades | ✅ (inclusive dentro do mesmo documento) |
+| Tratamento de ambiguidade | ✅ (grupos do mesmo tamanho pareados) |
+| Justificativas e confiança | ✅ (explicação com evidências; confiança calculada) |
+| Impedir conciliação repetida da mesma transação | ✅ (409; `rerun` reprocessa só pendências) |
+| 1:N e N:1 | ✅ (conciliação manual) |
+| Histórico completo e execuções com falha | ✅ |
+| Aprovação/rejeição humana | ✅ (prováveis, divergentes e sugestões da IA) |
+| Conciliação manual e desfazer | ✅ |
+| Transações em aberto | ✅ (`/reconciliations/open-items`) |
 
 ### Fase 4 — Integração com IA
 | Item | Status |
 |---|---|
-| Chamada real à OpenAI | ✅ (síncrona) |
+| Chamada real à OpenAI (Responses API) | ✅ (cliente compartilhado, `store: false`) |
 | Prompt de conciliação | ✅ |
-| Prompts de extração de documentos | ❌ |
-| Validação das respostas | ✅ (tudo-ou-nada) |
-| Proteção contra prompt injection | 🟡 (delimitação + validação; falta separar `instructions`) |
-| Falhas e timeouts | 🟡 (timeout sem retentativa) |
-| Registro de tokens e custo | ❌ |
-| Limites de uso por tenant/plano | ❌ |
+| Extração de documentos por IA | ✅ (saída estruturada validada; sempre com conferência) |
+| Agente conversacional | ✅ (ferramentas de consulta; motor de regras sem IA) |
+| Validação das respostas | ✅ |
+| Proteção contra prompt injection | ✅ (`instructions` separadas; dados tratados como dados; respostas só com ferramentas) |
+| Falhas e timeouts | ✅ (retentativa em 408/429/5xx; agente cai para o motor de regras) |
+| Registro de tokens e custo | ✅ (`ai_usage_logs`) |
+| Limites de uso por tenant/plano | ✅ (`ai_requests_per_month`) |
 | Execução em fila e em lotes | ❌ |
 
 ### Fase 5 — APIs operacionais
 | Item | Status |
 |---|---|
-| Usuários (convite, perfis, remoção) | ❌ |
-| Recuperação e troca de senha | ❌ |
-| Empresas | ✅ |
-| Documentos | ✅ (detalhe e histórico de processamento) |
-| Transações | ✅ |
-| Execução de conciliação | ✅ |
-| Listagem de conciliações | ✅ (`GET /reconciliations/`) |
-| Consulta de matches | ✅ |
-| Aprovação/rejeição | 🟡 |
-| Divergências e não identificadas | ❌ |
-| Histórico de operações | ✅ (`GET /tenants/{id}/audit-logs`) |
-| Dashboard | ❌ |
-| Relatórios e exportação | ❌ |
+| Usuários (convite, perfis, remoção, saída) | ✅ |
+| Recuperação e troca de senha | ✅ |
+| Empresas, documentos, transações | ✅ |
+| Execução e listagem de conciliações, matches | ✅ |
+| Aprovação/rejeição/desfazer | ✅ |
+| Divergências e não identificadas | ✅ (`open-items`, filtros por situação) |
+| Contas a pagar e receber | ✅ |
+| Conciliação fiscal | ✅ |
+| Histórico de operações | ✅ |
+| Dashboard | ✅ (`/dashboard`) |
+| Relatórios e exportação | ✅ (7 relatórios em JSON, PDF e Excel) |
 
 ### Fase 6 — Integrações externas
 | Item | Status |
 |---|---|
-| E-mail | ❌ |
+| E-mail (SMTP) | ✅ (convites, redefinição de senha, alertas) |
+| Receita Federal — Apuração Assistida da CBS | 🟡 (conector completo e sandbox; rotas a conferir com a documentação oficial e homologar com credenciais reais) |
+| Open Finance | 🟡 (agregador compatível com Pluggy; falta homologar com conta real) |
+| NF-e / NFS-e | 🟡 (provedor de XML genérico e ADN da NFS-e nacional; falta homologar) |
+| ERP / sistemas contábeis | 🟡 (conector REST genérico com mapeamento de campos) |
 | WhatsApp Business | ❌ |
-| Open Finance | ❌ |
-| OCR externo | ❌ |
-| Sistemas contábeis | ❌ |
-| Credenciais cifradas e auditoria de integrações | ❌ |
+| Credenciais cifradas e log de chamadas | ✅ |
 
 ### Fase 7 — Frontend
 | Item | Status |
 |---|---|
-| Landing, cadastro, login, recuperação de senha | ❌ |
-| Dashboard, empresas, usuários | ❌ |
-| Upload e lista de documentos, transações | ❌ |
-| Painel de conciliação, aprovação, divergências | ❌ |
-| Relatórios, configurações, assinatura | ❌ |
+| Cadastro, login, recuperação de senha, aceite de convite | ✅ (`/app`) |
+| Painel, empresas, equipe | ✅ |
+| Documentos e conferência de extração | ✅ |
+| Conciliação, aprovação, divergências | ✅ |
+| Financeiro, fiscal, tributos, integrações, assistente | ✅ |
+| Relatórios e assinatura | ✅ |
+| Landing page comercial | ❌ |
 
 ### Fase 8 — SaaS, assinaturas e pagamentos
 | Item | Status |
 |---|---|
-| Planos | ❌ |
-| Assinaturas recorrentes e gateway | ❌ |
-| Webhooks de pagamento | ❌ |
-| Inadimplência e bloqueio | ❌ |
-| Limites de uso e consumo de IA | ❌ |
-| Alteração e cancelamento de plano | ❌ |
+| Planos | ✅ (starter, professional, office, enterprise) |
+| Teste grátis | ✅ (novas organizações) |
+| Gateway e webhooks de pagamento | 🟡 (webhook assinado e idempotente; falta escolher o gateway e o checkout) |
+| Inadimplência e bloqueio | ✅ (402 após teste expirado, cancelamento ou 7 dias de atraso) |
+| Limites de uso e consumo de IA | ✅ |
+| Alteração e cancelamento de plano | ✅ |
 | Painel do administrador da plataforma | ❌ |
 
 ### Fase 9 — Segurança e LGPD
 | Item | Status |
 |---|---|
-| Proteção de credenciais | 🟡 (senha fora do compose e trocada; falta cofre de segredos em produção) |
-| Criptografia de dados sensíveis | ❌ |
-| Proteção de tokens | 🟡 (JWT correto; sem revogação/refresh) |
-| Controle de acesso | ✅ (perfis validados, acesso por empresa; falta perfil somente leitura) |
-| Isolamento multi-tenant | ✅ (RLS no PostgreSQL, usuário restrito, chaves compostas) |
-| Validação de uploads | ✅ (falta antivírus e limites para OCR) |
-| SQL Injection | ✅ (só ORM) |
-| Ataques comuns em APIs (CORS, cabeçalhos, enumeração) | 🟡 (CORS restrito e cabeçalhos ✅; cadastro ainda revela e-mail existente — S9) |
-| Rate limiting | ✅ (login e cadastro por IP) |
-| Logs de auditoria | ✅ (somente inclusão; falta política de retenção) |
-| Backup e recuperação | ❌ |
-| Retenção e exclusão de dados | ❌ |
-| Adequação à LGPD | ❌ |
-| Proteção de documentos financeiros | 🟡 (acesso controlado; sem criptografia) |
+| Proteção de credenciais | ✅ (Fernet; falta cofre de segredos em produção) |
+| Proteção de tokens | ✅ (refresh rotativo, detecção de reuso, logout global) |
+| Controle de acesso | ✅ (inclui perfil somente leitura) |
+| Isolamento multi-tenant | ✅ (RLS em todas as tabelas de dados) |
+| Validação de uploads | ✅ (falta antivírus) |
+| SQL Injection | ✅ |
+| Ataques comuns em APIs | 🟡 (cadastro ainda revela e-mail existente — S9) |
+| Rate limiting | ✅ (login, cadastro, refresh, senha, convites, agente) |
+| Logs de auditoria, de IA e de APIs | ✅ |
+| Backup e recuperação | ✅ (scripts testados com restauração real) |
+| Retenção e exclusão de dados / LGPD | ❌ |
+| Criptografia de documentos em repouso | ❌ |
 
 ### Fase 10 — Testes e qualidade
 | Item | Status |
 |---|---|
-| Regras e motor (unitários) | ✅ |
-| IA (simulada) | ✅ |
-| Aprovação/rejeição (simulada) | ✅ |
-| Autenticação | ✅ (16 testes de integração) |
-| Permissões e isolamento com banco real | ✅ (empresas, documentos, transações, conciliações) |
-| Upload e processamento de formatos | 🟡 (upload de todos os formatos; processamento só CSV, pois é o que existe) |
-| Integrações, assinaturas | ❌ |
-| Segurança | ❌ |
-| Integração e ponta a ponta | 🟡 (integração ✅; ponta a ponta depende do frontend) |
-| CI | 🟡 (workflow pronto e simulado localmente; falta repositório remoto para rodar) |
+| Regras, motor, parsers (unitários) | ✅ |
+| IA e integrações (HTTP simulado) | ✅ |
+| Permissões e isolamento com banco real | ✅ |
+| Upload e processamento de todos os formatos | ✅ |
+| Assinaturas, sessões, worker | ✅ |
+| Interface (verificação no navegador) | 🟡 (verificada manualmente com Playwright; sem testes automatizados de ponta a ponta) |
+| CI | 🟡 (workflow pronto; falta executar no GitHub) |
 
 ### Fase 11 — Infraestrutura e publicação
 | Item | Status |
 |---|---|
 | Docker Compose de desenvolvimento (banco) | ✅ |
-| Dockerfile da aplicação e Compose de produção | 🟡 (Dockerfile ✅ — build real pendente; Compose de produção ❌) |
-| Configuração por ambiente | ✅ (`app/config.py`, validada na inicialização) |
-| Banco de produção, migrações controladas no deploy | ❌ |
-| HTTPS e domínio | ❌ |
-| Deploy backend e frontend | ❌ |
-| Armazenamento seguro de documentos | ❌ |
-| Monitoramento, logs, disponibilidade | 🟡 (logs JSON, `/health/ready`, Sentry opcional; falta monitor externo de disponibilidade) |
-| Backups automáticos e recuperação | ❌ |
+| Dockerfile da aplicação | 🟡 (build real pendente) |
+| Worker de automações | ✅ (`python -m app.worker`) |
+| Configuração por ambiente | ✅ |
+| Banco de produção, HTTPS, domínio, deploy | ❌ |
+| Armazenamento de documentos em objeto (S3) | ❌ |
+| Monitoramento e disponibilidade | 🟡 |
+| Backups automáticos | 🟡 (script pronto; falta agendar no servidor) |
 
 ---
 
@@ -412,6 +409,29 @@ Verificado: a suíte roda num ambiente Python limpo só com o lock; o `CMD` e o 
 
 Resultado: **261 testes passando e 4 `xfail`** (P2, P6, P8, P9 — todos do motor, etapa 10). O registro da execução com falha também foi validado com sessão real por requisição.
 
+### Etapas 7 a 17 — Módulos do produto (concluídas em 08/12/2026, branch `desenvolvimento/modulos-saas`)
+| Etapa | Item | Commit |
+|---|---|---|
+| 7 | Modelo de dados dos módulos fiscal, financeiro, integrações, IA e assinaturas; RLS nas 11 tabelas novas; planos e teste grátis (migration `b71d4e9a3c20`) | `527e060` |
+| 7 | Processamento universal de documentos (módulo 1) | `a092d97` |
+| 8 | Motor de conciliação v2, revisão completa, manual 1:N/N:1, desfazer — corrige P2, P6, P8, P9 | `0403a6e` |
+| 9 | Contas a pagar e a receber (módulo 5) | `2f6476c` |
+| 10 | Integrações: Receita Federal CBS, Open Finance, NF-e/NFS-e, ERP (módulos 3 e 8) | `f6fa1f2` |
+| 11 | Conciliação fiscal e tributária com pendências (módulo 4) | `f4e7e2a` |
+| 12 | Agente conversacional (módulo 6) | `0107837` |
+| 13 | Painel e relatórios em PDF e Excel (módulo 7) | `55f896e` |
+| 14 | Sessões com refresh token, senha, convites e remoção de membros (módulos 9 e 10) | `c1a1741` |
+| 15 | Assinaturas, troca de plano, cancelamento e webhook de cobrança | `abf025b` |
+| 16 | Worker de automações e scripts de backup/restauração | `096f2e8` |
+| 17 | Interface web de gestão (`/app`) | `dbd9ac4` |
+
+Resultado: **407 testes passando**, nenhum `xfail` (todos os bugs conhecidos do motor foram corrigidos). `alembic check` sem diferenças; worker executado contra o banco de desenvolvimento com o usuário restrito; backup restaurado num banco temporário; interface percorrida no navegador sem erros de console (inclusive CSP).
+
+**Não verificado:** chamadas reais à Receita Federal, Open Finance, provedores de NF-e/NFS-e e ERP (sem credenciais; tudo testado com respostas simuladas), envio real de e-mail (sem SMTP) e chamadas reais à OpenAI.
+
 ## 11. Próximo passo
 
-Etapa 7 da ordem recomendada: fila e worker para processamento e IA fora da requisição (P13). Exige decidir o sistema de fila (Celery, RQ ou Dramatiq + Redis).
+1. Conferir as rotas da API de Apuração Assistida da CBS com a documentação oficial e homologar com o certificado da empresa (ajustável por `config.endpoints`, sem mudar código).
+2. Escolher o gateway de pagamento e ligar o checkout ao webhook `/billing/webhook`.
+3. Publicação: banco gerenciado, HTTPS, armazenamento de documentos em objeto, agendamento do backup e do worker.
+4. LGPD: retenção, exportação e exclusão de dados do titular.
