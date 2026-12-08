@@ -1,7 +1,9 @@
 import logging
+from pathlib import Path
 
 from fastapi import Depends, FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -74,6 +76,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(ai_agent_router)
     application.include_router(reports_router)
     application.include_router(billing_router)
+
+    # Interface web (SPA estatica). A API continua nas rotas acima.
+    web_dir = Path(__file__).parent / "web"
+    application.mount("/app", StaticFiles(directory=web_dir, html=True), name="web")
+
+    @application.get("/", include_in_schema=False)
+    def raiz():
+        return RedirectResponse("/app/")
 
     @application.get("/health", tags=["Saude"])
     def verificar_sistema():

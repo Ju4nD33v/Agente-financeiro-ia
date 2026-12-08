@@ -19,6 +19,13 @@ BASE_HEADERS = {
 
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
 
+# Interface web (app/web): somente recursos do proprio servidor.
+WEB_PATH = "/app"
+WEB_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+
 HSTS = "max-age=63072000; includeSubDomains"
 
 
@@ -30,7 +37,10 @@ def security_headers(settings: Settings):
         for name, value in BASE_HEADERS.items():
             response.headers.setdefault(name, value)
 
-        if not request.url.path.startswith(DOCS_PATHS):
+        path = request.url.path
+        if path == WEB_PATH or path.startswith(WEB_PATH + "/"):
+            response.headers.setdefault("Content-Security-Policy", WEB_CSP)
+        elif not path.startswith(DOCS_PATHS):
             response.headers.setdefault("Content-Security-Policy", API_CSP)
 
         # Respostas contem dados financeiros: nao guardar em cache.
