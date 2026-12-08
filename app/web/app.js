@@ -79,6 +79,7 @@ const ICONS = {
   card: ["M2 5h20v14H2z", "M2 10h20"],
   clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
   x: ["M18 6 6 18", "M6 6l12 12"],
+  menu: ["M3 6h18", "M3 12h18", "M3 18h18"],
 };
 function icon(name, size) {
   return s("svg", { class: "svg-icon", viewBox: "0 0 24 24", width: size || 18, height: size || 18, "aria-hidden": "true" },
@@ -199,7 +200,7 @@ function modal(title, body, { onSubmit, submitLabel = "Salvar", wide = false } =
 function lineChart(labels, series, { height = 240 } = {}) {
   const W = 640, H = height, L = 64, R = 14, T = 14, B = 30;
   const values = series.flatMap((x) => x.values.map(Number));
-  const max = niceMax(Math.max(1, ...values));
+  const max = niceMax(Math.max(1000, ...values));
   const x = (i) => L + (labels.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (labels.length - 1));
   const y = (v) => T + (H - T - B) * (1 - Number(v) / max);
   const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Gráfico de linhas" });
@@ -209,9 +210,9 @@ function lineChart(labels, series, { height = 240 } = {}) {
       s("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, compact(v)));
   }
   labels.forEach((label, i) => svg.append(s("text", { x: x(i), y: H - 8, "text-anchor": "middle" }, label)));
-  for (const serie of series) {
+  series.forEach((serie, index) => {
     const points = serie.values.map((v, i) => `${x(i)},${y(v)}`);
-    if (points.length > 1) {
+    if (points.length > 1 && index === 0) {
       svg.append(s("path", { d: `M${x(0)},${y(0)} L${points.join(" L")} L${x(points.length - 1)},${y(0)} Z`,
         fill: serie.color, "fill-opacity": "0.08", stroke: "none" }));
     }
@@ -219,7 +220,7 @@ function lineChart(labels, series, { height = 240 } = {}) {
       "stroke-linejoin": "round", "stroke-linecap": "round" }));
     serie.values.forEach((v, i) => svg.append(s("circle", { cx: x(i), cy: y(v), r: 4, fill: "#fff", stroke: serie.color, "stroke-width": 2 },
       s("title", {}, `${serie.name} · ${labels[i]}: ${brl(v)}`))));
-  }
+  });
   return svg;
 }
 
@@ -250,7 +251,7 @@ function donut(segments, centerTop, centerBottom) {
     const dot = h("i"); dot.style.background = seg.color;
     return h("div", {}, dot, seg.label, h("b", {}, num(seg.value)));
   }));
-  const wrap = h("div", { class: "grid cols-2e" }, svg, h("div", { class: "center-v" }, legend));
+  const wrap = h("div", { class: "grid cols-2e donut" }, svg, h("div", { class: "center-v" }, legend));
   wrap.style.alignItems = "center";
   return wrap;
 }
@@ -434,9 +435,11 @@ function topbar() {
     e.stopPropagation(); toggleNotifications(bell);
   } }, icon("bell"), badgeDot));
 
-  return h("header", { class: "topbar" }, searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
+  const menuButton = h("button", { class: "icon-btn menu-toggle", "aria-label": "Menu", onclick: () =>
+    document.querySelector(".sidebar").classList.toggle("open") }, icon("menu"));
+  return h("header", { class: "topbar" }, menuButton, searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
     h("div", { class: "user" }, h("div", { class: "avatar" }, initials(state.me.full_name)),
-      h("div", {}, h("div", { class: "name" }, state.me.full_name),
+      h("div", { class: "user-info" }, h("div", { class: "name" }, state.me.full_name),
         h("div", { class: "role" }, membership ? ROLE_LABEL[membership.role] || membership.role : ""))),
     h("button", { class: "icon-btn", title: "Sair", "aria-label": "Sair", onclick: async () => {
       try { await api("/auth/logout", { method: "POST", body: { refresh_token: state.refresh }, company: false }); } catch {}
@@ -603,7 +606,7 @@ async function pageDashboard() {
     h("div", { class: "grid kpis" },
       kpi("arrowUp", "green", "Entradas do mês", brl(cur.inflow), trendLine(cur.inflow, prev.inflow)),
       kpi("arrowDown", "red", "Saídas do mês", brl(cur.outflow), trendLine(cur.outflow, prev.outflow, true)),
-      kpi("check", "blue", "Taxa de conciliação", rate, h("div", { class: "trend muted" }, `${num(conciliated)} de ${num(r.bank_transactions)} transações`)),
+      kpi("check", "blue", "Conciliação do mês", rate, h("div", { class: "trend muted" }, `${num(conciliated)} de ${num(r.bank_transactions)} transações do extrato`)),
       kpi("alert", "amber", "Pendências", num(r.pending + r.pending_review + d.fiscal_findings.open_total),
         h("div", { class: "trend muted" }, `${num(r.pending_review)} para revisar · ${num(d.fiscal_findings.open_total)} fiscais`))),
     h("div", { class: "grid cols-2" },
@@ -611,7 +614,7 @@ async function pageDashboard() {
         lineChart(flow.map((m) => monthLabel(m.month)), [
           { name: "Entradas", color: COLORS.green, values: flow.map((m) => m.inflow) },
           { name: "Saídas", color: COLORS.red, values: flow.map((m) => m.outflow) }])),
-      card(heading("Status da conciliação"),
+      card(heading("Status da conciliação do mês"),
         donut([{ label: "Conciliadas", value: conciliated, color: COLORS.green },
           { label: "Pendentes", value: pending, color: COLORS.amber },
           { label: "Divergências", value: divergent, color: COLORS.red }], rate, "conciliado"))),
@@ -793,13 +796,13 @@ const MATCH_GROUPS = {
 };
 
 async function pageReconciliation(params) {
-  const [runs, dash] = await Promise.all([api("/reconciliations/"), api("/dashboard")]);
-  const r = dash.reconciliation;
+  const runs = await api("/reconciliations/");
   const runId = params.get("id") || (runs[0] && runs[0].id);
   const tab = MATCH_GROUPS[params.get("aba")] !== undefined ? params.get("aba") || "todas" : "todas";
   const matches = runId ? await api(`/reconciliations/${runId}/matches`) : [];
   const inGroup = (m, g) => !MATCH_GROUPS[g] || MATCH_GROUPS[g].includes(m.status);
   const shown = matches.filter((m) => inGroup(m, tab));
+  const count = (g) => matches.filter((m) => inGroup(m, g)).length;
   const hrefFor = (key) => `#/conciliacao?${runId ? "id=" + runId + "&" : ""}aba=${key}`;
 
   const describe = (list) => list.length ? list.map((t) => h("div", {}, h("span", { class: "muted small" }, dateBR(t.transaction_date) + " "),
@@ -813,17 +816,16 @@ async function pageReconciliation(params) {
     pageHead("Conciliação bancária", "Compare o extrato com a contabilidade e revise as sugestões da IA.",
       h("button", { class: "primary", onclick: openRunDialog }, icon("play"), "Executar Conciliação")),
     h("div", { class: "grid kpis" },
-      kpi("swap", "blue", "Transações do extrato", num(r.bank_transactions)),
-      kpi("check", "green", "Conciliadas", num(r.reconciled), h("div", { class: "trend muted" },
-        r.reconciliation_rate === null ? "—" : r.reconciliation_rate.replace(".", ",") + "% do total")),
-      kpi("clock", "amber", "Pendentes", num(r.pending), h("div", { class: "trend muted" }, `${num(r.pending_review)} aguardando revisão`)),
-      kpi("alert", "red", "Divergências", num(r.divergent || 0))),
+      kpi("swap", "blue", "Itens analisados", num(matches.length), h("div", { class: "trend muted" }, "na execução selecionada")),
+      kpi("check", "green", "Conciliadas", num(count("conciliadas")), h("div", { class: "trend muted" },
+        matches.length ? `${Math.round((count("conciliadas") / matches.length) * 100)}% dos itens` : "—")),
+      kpi("clock", "amber", "Pendentes", num(count("pendentes")), h("div", { class: "trend muted" }, "sugestões e itens sem par")),
+      kpi("alert", "red", "Divergências", num(count("divergencias")), h("div", { class: "trend muted" }, "valores ou datas diferentes"))),
     card(heading(runId ? `Resultado da conciliação de ${dateTimeBR((runs.find((x) => x.id === runId) || {}).created_at)}` : "Resultado",
       runs.length > 1 ? h("select", { "aria-label": "Execução", onchange: (e) => { location.hash = `#/conciliacao?id=${e.target.value}&aba=${tab}`; } },
         runs.map((x) => h("option", { value: x.id, selected: x.id === runId }, dateTimeBR(x.created_at)))) : null),
-      tabs([["todas", "Todas", matches.length], ["conciliadas", "Conciliadas", matches.filter((m) => inGroup(m, "conciliadas")).length],
-        ["pendentes", "Pendentes", matches.filter((m) => inGroup(m, "pendentes")).length],
-        ["divergencias", "Divergências", matches.filter((m) => inGroup(m, "divergencias")).length]], tab, hrefFor),
+      tabs([["todas", "Todas", matches.length], ["conciliadas", "Conciliadas", count("conciliadas")],
+        ["pendentes", "Pendentes", count("pendentes")], ["divergencias", "Divergências", count("divergencias")]], tab, hrefFor),
       runId ? table([
         { label: "Situação", render: (m) => chip(m.status) },
         { label: "Extrato", render: (m) => describe(m.bank_transactions) },
@@ -1055,7 +1057,7 @@ async function pageAgent() {
     pageHead("Assistente IA", `Motor: ${capabilities.engine === "llm" ? "inteligência artificial" : "regras"}. As respostas usam somente os dados do sistema.`,
       h("button", { onclick: () => { state.conversationId = null; render(); } }, icon("plus"), "Nova conversa")),
     h("div", { class: "grid cols-2" },
-      card(null, chat, h("form", { class: "chat-input", onsubmit: onForm(async (data) => { input.value = ""; await ask(data.question); }) },
+      h("div", { class: "card chat-card" }, chat, h("form", { class: "chat-input", onsubmit: onForm(async (data) => { input.value = ""; await ask(data.question); }) },
         input, h("button", { class: "primary", type: "submit", "aria-label": "Enviar" }, icon("send"), "Enviar"))),
       h("div", { class: "stack" },
         card(heading("Sugestões"), h("div", { class: "suggestions" },
@@ -1126,7 +1128,7 @@ async function pageCompanies() {
     onSubmit: async (data) => {
       const company = await api("/companies/", { method: "POST", body: data, company: false });
       await reloadMe();
-      state.tenantId = company.tenant_id; state.companyId = company.id; chooseContext();
+      state.tenantId = company.tenant_id; state.companyId = company.id; state.notifications = null; chooseContext();
       toast("Empresa cadastrada."); render();
     } });
 
