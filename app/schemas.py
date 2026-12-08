@@ -164,6 +164,9 @@ class TokenOut(BaseModel):
 
     expires_in: int
 
+    # Opaco, de longa duracao; use em POST /auth/refresh.
+    refresh_token: str | None = None
+
 from uuid import UUID
 from datetime import datetime
 from pydantic import ConfigDict
@@ -1002,3 +1005,67 @@ class AgentMessageOut(BaseModel):
     tools_used: list | None
     engine: str | None
     created_at: datetime
+
+
+# ---------- sessoes, senha e convites (modulos 9 e 10)
+
+class RefreshIn(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=200)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class PasswordResetRequestIn(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirmIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class SessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    created_at: datetime
+    expires_at: datetime
+    ip_address: str | None
+    user_agent: str | None
+
+
+class InvitationIn(BaseModel):
+    email: EmailStr
+    role: Literal["owner", "admin", "accountant", "user"] = "accountant"
+    all_companies: bool = True
+    company_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        return str(value).strip().lower()
+
+
+class InvitationOut(BaseModel):
+    id: UUID
+    tenant_id: UUID
+    email: str
+    role: str
+    all_companies: bool
+    company_ids: list[UUID]
+    expires_at: datetime
+    accepted_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+    # So quando o envio de e-mail nao esta configurado (para repassar o link).
+    accept_url: str | None = None
+
+
+class InvitationAcceptIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    # Obrigatorios quando o e-mail ainda nao tem conta.
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    password: str | None = Field(default=None, min_length=8, max_length=128)

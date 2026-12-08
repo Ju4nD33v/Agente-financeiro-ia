@@ -1,4 +1,6 @@
 
+import hashlib
+import secrets
 import uuid
 
 from datetime import datetime, timedelta, timezone
@@ -51,7 +53,7 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: uuid.UUID) -> str:
+def create_access_token(user_id: uuid.UUID, token_version: int = 0) -> str:
 
     now = datetime.now(timezone.utc)
 
@@ -63,7 +65,10 @@ def create_access_token(user_id: uuid.UUID) -> str:
         "sub": str(user_id),
         "iat": now,
         "exp": expiration,
-        "type": "access"
+        "type": "access",
+        # Invalida todos os tokens do usuario ao sair de todas as sessoes
+        # ou trocar a senha (users.token_version).
+        "ver": token_version,
     }
 
     token = jwt.encode(
@@ -121,4 +126,16 @@ def get_current_user(
     if user is None or not user.is_active:
         raise authentication_error
 
+    if int(payload.get("ver", 0)) != int(user.token_version or 0):
+        raise authentication_error
+
     return user
+
+
+def hash_token(token: str) -> str:
+    """Tokens opacos (refresh, redefinicao de senha, convite) ficam so como hash."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_opaque_token() -> str:
+    return secrets.token_urlsafe(48)
