@@ -314,7 +314,7 @@ class MemberUpdateIn(BaseModel):
       all_companies for False.
     """
 
-    role: Literal["owner", "admin", "accountant"] | None = None
+    role: Literal["owner", "admin", "accountant", "user"] | None = None
     all_companies: bool | None = None
     company_ids: list[UUID] | None = Field(default=None, max_length=1000)
 
@@ -370,6 +370,10 @@ class TransactionOut(BaseModel):
     description: str
     amount: Decimal
     row_number: int
+    counterparty_name: str | None = None
+    counterparty_document: str | None = None
+    external_id: str | None = None
+    transaction_type: str | None = None
     created_at: datetime
 
 class ReconciliationCreateIn(BaseModel):
@@ -579,3 +583,79 @@ class ReconciliationSummaryOut(BaseModel):
     created_at: datetime
     # Quantidade de resultados por situacao (exact, probable, ...).
     match_counts: dict[str, int]
+
+
+# ---------- extracao de documentos
+
+class PendingTransactionIn(BaseModel):
+    transaction_date: date
+    description: str = Field(min_length=1, max_length=500)
+    amount: Decimal = Field(max_digits=15, decimal_places=2)
+    row_number: int | None = Field(default=None, ge=1)
+    counterparty_name: str | None = Field(default=None, max_length=200)
+    counterparty_document: str | None = Field(default=None, max_length=14)
+    external_id: str | None = Field(default=None, max_length=100)
+    transaction_type: str | None = Field(default=None, max_length=30)
+
+
+class PendingFiscalDocumentIn(BaseModel):
+    model: Literal["nfe", "nfce", "nfse"]
+    access_key: str | None = Field(default=None, max_length=60)
+    number: str | None = Field(default=None, max_length=20)
+    series: str | None = Field(default=None, max_length=10)
+    issue_date: date | None = None
+    issuer_document: str | None = Field(default=None, max_length=14)
+    issuer_name: str | None = Field(default=None, max_length=200)
+    recipient_document: str | None = Field(default=None, max_length=14)
+    recipient_name: str | None = Field(default=None, max_length=200)
+    total_amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+    taxes: dict[str, Decimal] | None = None
+    installments: list[dict] | None = None
+    description: str | None = Field(default=None, max_length=500)
+
+
+class ExtractionConfirmIn(BaseModel):
+    """Correcoes do usuario. Listas enviadas substituem as extraidas."""
+
+    document_type: str | None = Field(default=None, max_length=30)
+    transactions: list[PendingTransactionIn] | None = Field(default=None, max_length=20000)
+    fiscal_documents: list[PendingFiscalDocumentIn] | None = Field(default=None, max_length=10)
+    fields: dict | None = None
+
+
+class ExtractionOut(BaseModel):
+    document_id: UUID
+    status: str
+    document_type: str | None
+    confidence: Decimal | None
+    parser: str | None
+    fields: dict
+    issues: list[str]
+    account_info: dict
+    pending_transactions: list[dict]
+    pending_fiscal_documents: list[dict]
+
+
+class FiscalDocumentOut(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    company_id: UUID
+    document_id: UUID | None
+    model: str
+    access_key: str | None
+    number: str | None
+    series: str | None
+    issue_date: date | None
+    issuer_document: str | None
+    issuer_name: str | None
+    recipient_document: str | None
+    recipient_name: str | None
+    direction: str
+    total_amount: Decimal
+    taxes: dict | None
+    installments: list | None
+    description: str | None
+    status: str
+    created_at: datetime

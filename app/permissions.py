@@ -5,8 +5,9 @@ Regras:
 - Um usuario acessa dados de uma organizacao (tenant) somente se
   possui vinculo (membership) com ela e a organizacao esta ativa.
 - Owner e admin acessam todas as empresas da organizacao.
-- Accountant acessa todas as empresas se `all_companies` for True;
-  caso contrario, somente as empresas em `membership_companies`.
+- Accountant e user acessam todas as empresas se `all_companies` for
+  True; caso contrario, somente as empresas em `membership_companies`.
+- User (consulta) so le dados; nao envia, processa nem aprova.
 - Sem acesso, a resposta e 404 (nao revela que o recurso existe).
   Com acesso mas perfil insuficiente, a resposta e 403.
 
@@ -39,6 +40,7 @@ ROLE_RANK = {
     Role.owner: 3,
     Role.admin: 2,
     Role.accountant: 1,
+    Role.user: 0,
 }
 
 FULL_ACCESS_ROLES = (Role.owner.value, Role.admin.value)
@@ -165,7 +167,10 @@ def require_company_access(min_role: Role = Role.accountant):
 
 
 # Dependencias compartilhadas pelas rotas.
+# company_member: operar (enviar, processar, conciliar, revisar).
+# company_viewer: somente consultar (inclui o perfil "user").
 company_member = require_company_access(Role.accountant)
+company_viewer = require_company_access(Role.user)
 
 
 def get_tenant_membership(

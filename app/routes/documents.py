@@ -28,16 +28,15 @@ from app.models import (
     ProcessingRunStatus,
     Transaction,
 )
-from app.permissions import CompanyAccess, company_member
-from app.schemas import ProcessingRunOut
-from app.services.transaction_parser import parse_csv_transactions
+from app.permissions import CompanyAccess, company_member, company_viewer
+from app.schemas import ExtractionConfirmIn, ExtractionOut, ProcessingRunOut
+from app.services.billing import check_quota
+from app.services.document_processor import service as processor
 from app.storage import LocalStorage
 from app.validators import MAX_FILE_SIZE_BYTES, validate_and_identify_file
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 storage = LocalStorage(base_dir=get_settings().storage_dir)
-
-CSV_PARSER = "csv_v1"
 
 
 async def _read_bounded(file: UploadFile, max_bytes: int) -> bytes:
@@ -69,6 +68,8 @@ def _document_out(document: Document, include_hash: bool = False) -> dict:
         "period_end": document.period_end,
         "processed_at": document.processed_at,
         "processing_error": document.processing_error,
+        "document_type": document.document_type,
+        "integration_id": str(document.integration_id) if document.integration_id else None,
         "created_at": document.created_at,
     }
 
@@ -135,6 +136,8 @@ async def upload_document(
     db: Session = Depends(get_db),
 ):
     company_id = access.company_id
+
+    check_quota(db, access.company.tenant_id, "documents_per_month")
 
     _validate_upload_metadata(db, access, source, bank_account_id, period_start, period_end)
 
@@ -221,15 +224,22 @@ async def upload_document(
 
 @router.get("/")
 def list_documents(
-    access: CompanyAccess = Depends(company_member),
+    status: DocumentStatus | None = None,
+    source: DocumentSource | None = None,
+    document_type: str | None = None,
+    access: CompanyAccess = Depends(company_viewer),
     db: Session = Depends(get_db),
 ):
     # Busca somente documentos da empresa autorizada.
-    documents = db.scalars(
-        select(Document)
-        .where(Document.company_id == access.company_id)
-        .order_by(Document.created_at.desc())
-    ).all()
+    query = select(Document).where(Document.company_id == access.company_id)
+    if status:
+        query = query.where(Document.status == status)
+    if source:
+        query = query.where(Document.source == source)
+    if document_type:
+        query = query.where(Document.document_type == document_type)
+
+    documents = db.scalars(query.order_by(Document.created_at.desc())).all()
 
     return [_document_out(document) for document in documents]
 
@@ -237,7 +247,7 @@ def list_documents(
 @router.get("/{document_id}")
 def read_document(
     document_id: uuid.UUID,
-    access: CompanyAccess = Depends(company_member),
+    access: CompanyAccess = Depends(company_viewer),
     db: Session = Depends(get_db),
 ):
     document = _get_document(db, access, document_id)
@@ -255,7 +265,7 @@ def read_document(
 )
 def list_processing_runs(
     document_id: uuid.UUID,
-    access: CompanyAccess = Depends(company_member),
+    access: CompanyAccess = Depends(company_viewer),
     db: Session = Depends(get_db),
 ):
     document = _get_document(db, access, document_id)
@@ -270,7 +280,7 @@ def list_processing_runs(
 @router.get("/{document_id}/download")
 def download_document(
     document_id: uuid.UUID,
-    access: CompanyAccess = Depends(company_member),
+    access: CompanyAccess = Depends(company_viewer),
     db: Session = Depends(get_db),
 ):
     document = _get_document(db, access, document_id)
@@ -316,150 +326,125 @@ def download_document(
     )
 
 
-class ProcessingFailure(Exception):
-    """Falha esperada de processamento, com mensagem segura para o usuario."""
-
-    def __init__(self, message: str, status_code: int = 422):
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
-
-
-def _check_declared_period(document: Document, parsed) -> None:
-    for item in parsed:
-        if document.period_start and item.transaction_date < document.period_start:
-            raise ProcessingFailure(
-                f"Linha {item.row_number}: data {item.transaction_date.isoformat()} "
-                "anterior ao período informado."
-            )
-        if document.period_end and item.transaction_date > document.period_end:
-            raise ProcessingFailure(
-                f"Linha {item.row_number}: data {item.transaction_date.isoformat()} "
-                "posterior ao período informado."
-            )
-
-
 @router.post("/{document_id}/process")
 def process_document(
     document_id: uuid.UUID,
     access: CompanyAccess = Depends(company_member),
     db: Session = Depends(get_db),
 ):
+    """
+    Extrai os dados do documento (CSV, XLS/XLSX, OFX, XML de NF-e/NFS-e,
+    PDF, JPG/PNG). Dados confiaveis sao gravados; os demais ficam em
+    `review_required` para conferencia (POST /documents/{id}/confirm).
+    """
+
     # Trava o documento: dois processamentos simultaneos sao serializados.
     document = _get_document(db, access, document_id, lock=True)
 
-    # Impede o processamento de documentos já extraídos.
-    if document.status == DocumentStatus.extracted:
+    if document.status in (DocumentStatus.extracted, DocumentStatus.review_required):
         raise HTTPException(
             status_code=409,
-            detail="Este documento já foi processado.",
+            detail=(
+                "Este documento já foi processado."
+                if document.status == DocumentStatus.extracted
+                else "Este documento aguarda conferência: confirme ou descarte a extração."
+            ),
         )
-
-    # Nesta versão, somente CSV é processado.
-    if document.extension.lower() != ".csv":
-        raise HTTPException(
-            status_code=415,
-            detail="O processamento está disponível somente para arquivos CSV.",
-        )
-
-    started_at = datetime.now(timezone.utc)
 
     try:
-        try:
-            content = storage.read(document.storage_path)
-        except FileNotFoundError:
-            raise ProcessingFailure("Arquivo original não encontrado no armazenamento.", 404)
-        except ValueError:
-            raise ProcessingFailure("Caminho de armazenamento inválido.", 500)
-
-        try:
-            parsed = parse_csv_transactions(content)
-        except ValueError as error:
-            raise ProcessingFailure(str(error))
-
-        _check_declared_period(document, parsed)
-
-    except ProcessingFailure as failure:
-        # A falha fica registrada no documento e no historico.
-        document.status = DocumentStatus.error
-        document.processing_error = failure.message[:1000]
-
-        db.add(DocumentProcessingRun(
-            document_id=document.id,
-            triggered_by=access.user.id,
-            parser=CSV_PARSER,
-            status=ProcessingRunStatus.failed,
-            error_message=failure.message[:1000],
-            transactions_imported=0,
-            started_at=started_at,
-            finished_at=datetime.now(timezone.utc),
-        ))
-
-        record_event(
+        return processor.process_document(
             db,
-            action="document.processing_failed",
-            actor_user_id=access.user.id,
-            tenant_id=access.company.tenant_id,
-            company_id=access.company_id,
-            entity_type="document",
-            entity_id=document.id,
-            details={"error": failure.message[:1000]},
+            document,
+            company=access.company,
+            user_id=access.user.id,
+            storage=storage,
         )
-
-        db.commit()
-
+    except processor.ProcessingFailure as failure:
         raise HTTPException(status_code=failure.status_code, detail=failure.message)
 
-    # Converte os dados interpretados em registros do banco.
-    transactions = [
-        Transaction(
-            document_id=document.id,
-            transaction_date=item.transaction_date,
-            description=item.description,
-            amount=item.amount,
-            row_number=item.row_number,
+
+@router.get("/{document_id}/extraction", response_model=ExtractionOut)
+def read_extraction(
+    document_id: uuid.UUID,
+    access: CompanyAccess = Depends(company_viewer),
+    db: Session = Depends(get_db),
+):
+    """Dados extraidos, problemas encontrados e o que aguarda confirmacao."""
+
+    document = _get_document(db, access, document_id)
+    data = document.extracted_data or {}
+
+    return {
+        "document_id": document.id,
+        "status": document.status.value,
+        "document_type": document.document_type,
+        "confidence": document.extraction_confidence,
+        "parser": data.get("parser"),
+        "fields": data.get("fields") or {},
+        "issues": data.get("issues") or [],
+        "account_info": data.get("account_info") or {},
+        "pending_transactions": data.get("transactions") or [],
+        "pending_fiscal_documents": data.get("fiscal_documents") or [],
+    }
+
+
+@router.post("/{document_id}/confirm")
+def confirm_extraction(
+    document_id: uuid.UUID,
+    data: ExtractionConfirmIn | None = None,
+    access: CompanyAccess = Depends(company_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Conferencia humana: grava os dados extraidos de um documento em
+    revisao, com as correcoes enviadas (substituem as listas extraidas).
+    """
+
+    document = _get_document(db, access, document_id, lock=True)
+
+    if document.status != DocumentStatus.review_required:
+        raise HTTPException(
+            status_code=409,
+            detail="Somente documentos aguardando conferência podem ser confirmados.",
         )
-        for item in parsed
-    ]
 
-    finished_at = datetime.now(timezone.utc)
+    corrections = data.model_dump(exclude_none=True, mode="json") if data else {}
 
-    db.add_all(transactions)
+    try:
+        return processor.confirm_extraction(
+            db, document, company=access.company, user_id=access.user.id,
+            corrections=corrections,
+        )
+    except processor.ProcessingFailure as failure:
+        raise HTTPException(status_code=failure.status_code, detail=failure.message)
 
-    document.status = DocumentStatus.extracted
-    document.processing_error = None
-    document.processed_at = finished_at
-    document.period_start = document.period_start or min(t.transaction_date for t in parsed)
-    document.period_end = document.period_end or max(t.transaction_date for t in parsed)
 
-    db.add(DocumentProcessingRun(
-        document_id=document.id,
-        triggered_by=access.user.id,
-        parser=CSV_PARSER,
-        status=ProcessingRunStatus.succeeded,
-        transactions_imported=len(transactions),
-        started_at=started_at,
-        finished_at=finished_at,
-    ))
+@router.post("/{document_id}/discard-extraction")
+def discard_extraction(
+    document_id: uuid.UUID,
+    access: CompanyAccess = Depends(company_member),
+    db: Session = Depends(get_db),
+):
+    """Descarta a extracao em revisao; o documento pode ser reprocessado."""
+
+    document = _get_document(db, access, document_id, lock=True)
+
+    if document.status != DocumentStatus.review_required:
+        raise HTTPException(status_code=409, detail="Não há extração aguardando conferência.")
+
+    document.status = DocumentStatus.received
+    document.extracted_data = None
+    document.document_type = None
+    document.extraction_confidence = None
 
     record_event(
         db,
-        action="document.processed",
+        action="document.extraction_discarded",
         actor_user_id=access.user.id,
         tenant_id=access.company.tenant_id,
         company_id=access.company_id,
         entity_type="document",
         entity_id=document.id,
-        details={"transactions_imported": len(transactions)},
     )
-
     db.commit()
-
-    return {
-        "message": "Documento processado com sucesso.",
-        "document_id": str(document.id),
-        "status": document.status.value,
-        "transactions_imported": len(transactions),
-        "period_start": document.period_start,
-        "period_end": document.period_end,
-    }
+    return {"document_id": str(document.id), "status": document.status.value}

@@ -139,7 +139,8 @@ def test_document_upload_download_and_processing_are_audited(client, factory, db
     assert actions == ["document.uploaded", "document.processed", "document.downloaded"]
 
     [processed] = events(db, "document.processed", entity_id=document_id)
-    assert processed.details == {"transactions_imported": 1}
+    assert processed.details["transactions_imported"] == 1
+    assert processed.details["parser"] == "csv_v2"
     assert processed.company_id == account.company.id
 
 

@@ -249,7 +249,7 @@ def test_process_twice_conflicts(client, factory):
     assert again.status_code == 409
 
 
-def test_process_non_csv_is_not_supported_yet(client, factory):
+def test_process_corrupted_pdf_is_recorded_as_error(client, factory):
     account = factory.account()
     document_id = upload(client, account, PDF, filename="c.pdf").json()["id"]
 
@@ -258,14 +258,15 @@ def test_process_non_csv_is_not_supported_yet(client, factory):
         headers=account.company_headers(),
     )
 
-    assert response.status_code == 415
+    assert response.status_code == 422
+    assert "PDF" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(
     "content,message",
     [
-        (b"data;descricao;valor\n2026-11-01;x;1.00\n", "colunas"),
-        (csv_bytes([("01/11/2026", "x", "1.00")]), "data inválida"),
+        (b"data;historico_x;total\n2026-11-01;x;1.00\n", "colunas"),
+        (csv_bytes([("31/02/2026", "x", "1.00")]), "data inválida"),
         (csv_bytes([("2026-11-01", "x", "1.001")]), "valor financeiro"),
         (csv_bytes([("2026-11-01", "", "1.00")]), "campos obrigatórios"),
     ],

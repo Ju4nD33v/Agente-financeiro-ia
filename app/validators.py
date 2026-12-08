@@ -16,6 +16,8 @@ ALLOWED_EXTENSIONS = {
     ".xml": "application/xml",
     ".ofx": "application/x-ofx",
     ".csv": "text/csv",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xls": "application/vnd.ms-excel",
 }
 
 
@@ -39,7 +41,7 @@ def validate_and_identify_file(filename: str, content: bytes) -> tuple[str, str]
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail="Formato não suportado. Envie PDF, JPG, PNG, XML, OFX ou CSV.",
+            detail="Formato não suportado. Envie PDF, JPG, PNG, XML, OFX, CSV, XLS ou XLSX.",
         )
 
     if ext == ".pdf":
@@ -64,6 +66,16 @@ def validate_and_identify_file(filename: str, content: bytes) -> tuple[str, str]
         head = content[:4096].upper()
         if b"OFXHEADER" not in head and b"<OFX" not in head:
             raise HTTPException(status_code=400, detail="Arquivo OFX inválido.")
+
+    elif ext == ".xlsx":
+        # XLSX e um ZIP (Office Open XML).
+        if not content.startswith(b"PK\x03\x04"):
+            raise HTTPException(status_code=400, detail="Arquivo XLSX inválido ou corrompido.")
+
+    elif ext == ".xls":
+        # Formato binario OLE2 (Excel 97-2003).
+        if not content.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            raise HTTPException(status_code=400, detail="Arquivo XLS inválido ou corrompido.")
 
     elif ext == ".csv":
         if b"\x00" in content[:4096]:
