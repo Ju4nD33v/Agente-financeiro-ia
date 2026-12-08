@@ -382,6 +382,40 @@ class ReconciliationCreateIn(BaseModel):
 
     accounting_document_id: UUID
 
+    # Reprocessa somente as pendencias de documentos ja conciliados.
+    rerun: bool = False
+
+    # Convencao de sinais do arquivo contabil (P12).
+    accounting_sign: Literal["auto", "same", "inverted"] = "auto"
+
+
+class ManualMatchIn(BaseModel):
+    """Conciliacao manual: 1:1, 1:N ou N:1 (soma dos valores deve bater)."""
+
+    bank_transaction_ids: list[UUID] = Field(min_length=1, max_length=100)
+    accounting_transaction_ids: list[UUID] = Field(min_length=1, max_length=100)
+    note: str | None = Field(default=None, max_length=1000)
+    # Permite diferenca de valor (ex.: juros, tarifa) desde que justificada.
+    allow_difference: bool = False
+
+    @model_validator(mode="after")
+    def check_note(self):
+        if self.allow_difference and not (self.note and self.note.strip()):
+            raise ValueError("Justifique a diferença de valor em 'note'.")
+        return self
+
+
+class OpenItemOut(BaseModel):
+    id: UUID
+    document_id: UUID
+    source: str
+    transaction_date: date
+    description: str
+    amount: Decimal
+    counterparty_name: str | None
+    counterparty_document: str | None
+    last_status: str | None
+
 
 class ReviewDecisionIn(BaseModel):
 
@@ -430,6 +464,8 @@ class ReconciliationOut(BaseModel):
     id: UUID
     company_id: UUID
     status: str
+    accounting_sign: str | None = None
+    skipped_already_reconciled: int = 0
     bank_account_id: UUID | None = None
     bank_document_id: UUID | None = None
     accounting_document_id: UUID | None = None

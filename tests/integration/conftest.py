@@ -212,8 +212,8 @@ SUGGESTION_BANK = [
 ]
 
 SUGGESTION_ACCOUNTING = [
-    ("2026-11-13", "Pagamento Joao servicos", "-800.00"),
-    ("2026-11-17", "NF 99 fornecedor ACME", "-300.00"),
+    ("2026-11-20", "Pagamento Joao servicos", "-800.00"),
+    ("2026-11-24", "NF 99 fornecedor ACME", "-300.00"),
 ]
 
 

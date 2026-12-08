@@ -296,10 +296,6 @@ def test_cannot_review_match_using_another_reconciliation_id(
 
 # ---------- bugs conhecidos (ver docs/AUDITORIA_E_ROADMAP.md) ----------
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P2: a mesma transacao pode ser conciliada em varias execucoes",
-)
 def test_rerun_does_not_reconcile_same_transactions_again(client, factory):
     account = factory.account()
     documents = prepare(client, account)
@@ -310,10 +306,6 @@ def test_rerun_does_not_reconcile_same_transactions_again(client, factory):
     assert second.status_code == 409
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P6: so sugestoes da IA podem ser revisadas; provaveis nao",
-)
 def test_probable_match_can_be_approved(client, factory):
     account = factory.account()
     documents = prepare(client, account)
@@ -346,10 +338,6 @@ def test_review_records_reviewer(client, factory, db, suggested_run):
     assert getattr(stored, "reviewed_by", None) == account.user.id
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P8: descricoes reais de banco x contabilidade ficam abaixo do limiar",
-)
 def test_realistic_descriptions_are_probable(client, factory):
     account = factory.account()
     documents = prepare(
@@ -364,10 +352,6 @@ def test_realistic_descriptions_are_probable(client, factory):
     assert body["probable_matches"] == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P9: duplicidade dentro do mesmo extrato sem par contabil nao e detectada",
-)
 def test_duplicate_inside_bank_statement_is_detected(client, factory):
     account = factory.account()
     documents = prepare(
