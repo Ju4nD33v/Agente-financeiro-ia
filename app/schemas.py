@@ -920,3 +920,57 @@ class TaxRecordOut(BaseModel):
 class GuideIn(BaseModel):
     debit_ids: list[UUID] = Field(min_length=1, max_length=100)
     payment_date: date | None = None
+
+
+# ---------- conciliacao fiscal (modulo 4)
+
+class FiscalReconciliationIn(BaseModel):
+    period_start: date
+    period_end: date
+
+    @model_validator(mode="after")
+    def check_period(self):
+        if self.period_end < self.period_start:
+            raise ValueError("period_end deve ser posterior a period_start.")
+        if (self.period_end - self.period_start).days > 366:
+            raise ValueError("O período máximo é de um ano.")
+        return self
+
+
+class FiscalReconciliationRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    period_start: date
+    period_end: date
+    status: str
+    summary: dict | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class FiscalFindingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    run_id: UUID | None
+    finding_type: str
+    severity: str
+    status: str
+    title: str
+    explanation: str
+    amount: Decimal | None
+    difference: Decimal | None
+    reference_date: date | None
+    transaction_id: UUID | None
+    fiscal_document_id: UUID | None
+    tax_record_id: UUID | None
+    financial_entry_id: UUID | None
+    evidence: dict | None
+    resolved_at: datetime | None
+    resolution_note: str | None
+    created_at: datetime
+
+
+class FindingDecisionIn(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
