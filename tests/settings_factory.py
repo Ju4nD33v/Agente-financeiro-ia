@@ -15,6 +15,7 @@ class IsolatedSettings(Settings):
 BASE = {
     "database_url": "postgresql+psycopg2://app:x@localhost/db",
     "jwt_secret_key": "x" * 48,
+    "credentials_encryption_key": "A" * 43 + "=",
 }
 
 
