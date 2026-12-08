@@ -17,6 +17,7 @@ from app.routes import documents
 from app.routes.ai_agent import router as ai_agent_router
 from app.routes.audit import router as audit_router
 from app.routes.bank_accounts import router as bank_accounts_router
+from app.routes.billing import router as billing_router
 from app.routes.auth import router as auth_router
 from app.routes.companies import router as companies_router
 from app.routes.fiscal import router as fiscal_router
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(tax_router)
     application.include_router(ai_agent_router)
     application.include_router(reports_router)
+    application.include_router(billing_router)
 
     @application.get("/health", tags=["Saude"])
     def verificar_sistema():
