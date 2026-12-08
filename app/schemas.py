@@ -695,3 +695,145 @@ class FiscalDocumentOut(BaseModel):
     description: str | None
     status: str
     created_at: datetime
+
+
+# ---------- contas a pagar e a receber
+
+def _normalize_party_document(value):
+    if value is None:
+        return None
+    value = re.sub(r"[./\-\s]", "", str(value)).upper()
+    if not value:
+        return None
+    from app.services.document_processor.common import normalize_document_number
+
+    normalized = normalize_document_number(value)
+    if normalized is None:
+        raise ValueError("CPF/CNPJ inválido.")
+    return normalized
+
+
+class CounterpartyIn(BaseModel):
+    kind: Literal["supplier", "customer", "both"] = "supplier"
+    name: str = Field(min_length=2, max_length=200)
+    document: str | None = None
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=30)
+
+    @field_validator("document")
+    @classmethod
+    def validate_document(cls, value):
+        return _normalize_party_document(value)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value):
+        return value.strip()
+
+
+class CounterpartyUpdateIn(BaseModel):
+    kind: Literal["supplier", "customer", "both"] | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=30)
+    is_active: bool | None = None
+
+
+class CounterpartyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    kind: str
+    name: str
+    document: str | None
+    email: str | None
+    phone: str | None
+    is_active: bool
+    created_at: datetime
+
+
+class FinancialEntryIn(BaseModel):
+    kind: Literal["payable", "receivable"]
+    description: str = Field(min_length=2, max_length=300)
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+    due_date: date
+    issue_date: date | None = None
+    counterparty_id: UUID | None = None
+    category: str | None = Field(default=None, max_length=80)
+    notes: str | None = Field(default=None, max_length=1000)
+    recurrence: Literal["none", "weekly", "monthly", "yearly"] = "none"
+    # Quantas ocorrencias gerar quando recorrente (inclui a primeira).
+    occurrences: int = Field(default=1, ge=1, le=60)
+
+    @model_validator(mode="after")
+    def check_recurrence(self):
+        if self.recurrence == "none" and self.occurrences != 1:
+            raise ValueError("Ocorrências só se aplicam a contas recorrentes.")
+        return self
+
+
+class FinancialEntryUpdateIn(BaseModel):
+    description: str | None = Field(default=None, min_length=2, max_length=300)
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=15, decimal_places=2)
+    due_date: date | None = None
+    counterparty_id: UUID | None = None
+    category: str | None = Field(default=None, max_length=80)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class FinancialEntryOut(BaseModel):
+    id: UUID
+    company_id: UUID
+    kind: str
+    counterparty_id: UUID | None
+    counterparty_name: str | None
+    description: str
+    category: str | None
+    amount: Decimal
+    paid_amount: Decimal
+    open_balance: Decimal
+    issue_date: date | None
+    due_date: date
+    paid_at: date | None
+    status: str
+    overdue: bool
+    days_late: int | None
+    paid_late: bool
+    fiscal_document_id: UUID | None
+    source_document_id: UUID | None
+    installment_number: str | None
+    recurrence: str
+    recurrence_group_id: UUID | None
+    notes: str | None
+    created_at: datetime
+
+
+class EntryFromDocumentIn(BaseModel):
+    kind: Literal["payable", "receivable"] = "payable"
+
+
+class ManualSettlementIn(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+    settled_at: date
+    transaction_id: UUID | None = None
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class SettlementSuggestIn(BaseModel):
+    entry_ids: list[UUID] | None = Field(default=None, max_length=1000)
+
+
+class SettlementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    entry_id: UUID
+    transaction_id: UUID | None
+    amount: Decimal
+    settled_at: date
+    status: str
+    confidence: Decimal | None
+    explanation: str | None
+    reviewed_by: UUID | None
+    reviewed_at: datetime | None
+    created_at: datetime
