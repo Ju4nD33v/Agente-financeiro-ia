@@ -837,3 +837,86 @@ class SettlementOut(BaseModel):
     reviewed_by: UUID | None
     reviewed_at: datetime | None
     created_at: datetime
+
+
+# ---------- integracoes (modulos 3 e 8)
+
+class IntegrationIn(BaseModel):
+    provider: str = Field(min_length=2, max_length=40)
+    name: str = Field(min_length=2, max_length=100)
+    credentials: dict[str, str] = Field(default_factory=dict)
+    config: dict = Field(default_factory=dict)
+    bank_account_id: UUID | None = None
+
+
+class IntegrationUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    # Substitui apenas as chaves informadas; as demais sao mantidas.
+    credentials: dict[str, str] | None = None
+    config: dict | None = None
+    bank_account_id: UUID | None = None
+    status: Literal["active", "inactive"] | None = None
+
+
+class IntegrationOut(BaseModel):
+    id: UUID
+    company_id: UUID
+    provider: str
+    name: str
+    status: str
+    config: dict | None
+    bank_account_id: UUID | None
+    credentials: dict[str, str | None]
+    sync_cursor: dict | None
+    last_sync_at: datetime | None
+    last_sync_status: str | None
+    last_error: str | None
+    created_at: datetime
+
+
+class IntegrationLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    operation: str
+    method: str | None
+    endpoint: str | None
+    status_code: int | None
+    duration_ms: int | None
+    success: bool
+    error: str | None
+    created_at: datetime
+
+
+class SyncResultOut(BaseModel):
+    integration_id: UUID
+    status: str
+    records: int
+    created: int
+    updated: int
+    skipped: int
+    details: dict
+
+
+class TaxRecordOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    integration_id: UUID | None
+    tax: str
+    record_type: str
+    period: date
+    external_id: str
+    amount: Decimal
+    used_amount: Decimal | None
+    due_date: date | None
+    payment_date: date | None
+    status: str
+    origin_document_key: str | None
+    description: str | None
+    synced_at: datetime | None
+
+
+class GuideIn(BaseModel):
+    debit_ids: list[UUID] = Field(min_length=1, max_length=100)
+    payment_date: date | None = None

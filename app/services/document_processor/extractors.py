@@ -4,6 +4,7 @@ from app.config import Settings
 from app.services.ai.openai_client import AIServiceError
 from app.services.document_processor import (
     csv_parser,
+    integration_json,
     fiscal_xml_parser,
     ofx_parser,
     pdf_parser,
@@ -44,6 +45,9 @@ def extract(
 
     if extension == ".csv":
         return csv_parser.parse(content, source), None
+
+    if extension == ".json":
+        return integration_json.parse(content, source), None
 
     if extension in (".xlsx", ".xls"):
         return spreadsheet_parser.parse(content, extension, source), None
