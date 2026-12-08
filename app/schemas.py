@@ -380,6 +380,7 @@ class TransactionOut(BaseModel):
     created_at: datetime
     # Preenchido na listagem de movimentacoes.
     reconciled: bool | None = None
+    source: str | None = None
 
 class ReconciliationCreateIn(BaseModel):
 

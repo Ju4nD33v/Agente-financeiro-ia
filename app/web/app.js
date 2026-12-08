@@ -1,5 +1,6 @@
-/* Interface web do sistema de conciliação. Sem dependências externas.
- * Todo conteúdo vindo da API é inserido como texto (textContent), nunca como HTML. */
+/* ConciliAI — interface web do sistema de conciliação. Sem dependências externas.
+ * Todo conteúdo vindo da API é inserido como texto (textContent), nunca como HTML,
+ * e nenhum estilo é escrito como atributo (CSP sem 'unsafe-inline'). */
 "use strict";
 
 const state = {
@@ -9,6 +10,8 @@ const state = {
   tenantId: localStorage.getItem("tenant_id"),
   companyId: localStorage.getItem("company_id"),
   conversationId: null,
+  plan: undefined,
+  notifications: null,
 };
 
 // ------------------------------------------------------------------ utilidades
@@ -30,14 +33,94 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else el.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+// Ícones de traço (24x24), desenhados com elementos SVG.
+const ICONS = {
+  home: ["M3 10.5 12 3l9 7.5", "M5 9.5V21h14V9.5", "M10 21v-6h4v6"],
+  file: ["M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z", "M14 3v6h6", "M8 13h8", "M8 17h5"],
+  swap: ["M7 4 3 8l4 4", "M3 8h14", "M17 20l4-4-4-4", "M21 16H7"],
+  check: ["M9 12l2 2 4-4", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z"],
+  wallet: ["M3 7a2 2 0 0 1 2-2h13v4", "M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z", "M16 14.5h.01"],
+  receipt: ["M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z", "M9 8h6", "M9 12h6", "M9 16h3"],
+  landmark: ["M3 21h18", "M4 10h16", "M12 3 3 8h18z", "M6 10v8", "M10 10v8", "M14 10v8", "M18 10v8"],
+  sparkles: ["M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z", "M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"],
+  chart: ["M4 20V10", "M10 20V4", "M16 20v-7", "M22 20H2"],
+  building: ["M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16", "M16 9h2a2 2 0 0 1 2 2v10", "M8 7h4", "M8 11h4", "M8 15h4", "M2 21h20"],
+  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"],
+  bell: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9", "M13.7 21a2 2 0 0 1-3.4 0"],
+  search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.3-4.3"],
+  upload: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M17 8l-5-5-5 5", "M12 3v12"],
+  download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"],
+  play: ["M6 4l14 8-14 8z"],
+  plus: ["M12 5v14", "M5 12h14"],
+  logout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
+  alert: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"],
+  arrowUp: ["M12 19V5", "M5 12l7-7 7 7"],
+  arrowDown: ["M12 5v14", "M19 12l-7 7-7-7"],
+  refresh: ["M21 12a9 9 0 1 1-2.6-6.4L21 8", "M21 3v5h-5"],
+  send: ["M22 2 11 13", "M22 2l-7 20-4-9-9-4z"],
+  plug: ["M9 2v6", "M15 2v6", "M6 8h12v4a6 6 0 0 1-12 0z", "M12 18v4"],
+  users: ["M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M23 21v-2a4 4 0 0 0-3-3.9", "M16 3.1a4 4 0 0 1 0 7.8"],
+  lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"],
+  card: ["M2 5h20v14H2z", "M2 10h20"],
+  clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
+  x: ["M18 6 6 18", "M6 6l12 12"],
+};
+function icon(name, size) {
+  return s("svg", { class: "svg-icon", viewBox: "0 0 24 24", width: size || 18, height: size || 18, "aria-hidden": "true" },
+    (ICONS[name] || []).map((d) => s("path", { d })));
+}
+
 const brl = (v) => v === null || v === undefined || v === "" ? "—"
   : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const compact = (v) => {
+  const n = Math.abs(Number(v) || 0), sign = Number(v) < 0 ? "-" : "";
+  if (n >= 1e6) return `${sign}R$ ${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi`;
+  if (n >= 1e3) return `${sign}R$ ${(n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`;
+  return `${sign}R$ ${n.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}`;
+};
+const num = (v) => Number(v || 0).toLocaleString("pt-BR");
 const dateBR = (v) => v ? new Date(String(v).length === 10 ? v + "T12:00:00" : v).toLocaleDateString("pt-BR") : "—";
-const statusClass = (s) => ({ exact: "ok", approved: "ok", manual: "ok", paid: "ok", resolved: "ok", active: "ok",
-  succeeded: "ok", extracted: "ok", probable: "warn", suggested: "warn", partial: "warn", review_required: "warn",
-  medium: "warn", trialing: "warn", divergent: "bad", duplicate: "bad", error: "bad", high: "bad", failed: "bad",
-  open: "", past_due: "bad", cancelled: "bad" }[s] ?? "");
-const badge = (s, text) => h("span", { class: "badge " + statusClass(s) }, text || s);
+const dateTimeBR = (v) => v ? new Date(v).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
+const isoDay = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const monthLabel = (ym) => { const [y, m] = String(ym).split("-"); return `${MONTHS[Number(m) - 1]}/${String(y).slice(2)}`; };
+const cnpjFmt = (c) => { const d = String(c || "").replace(/\D/g, "");
+  return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : c; };
+const initials = (name) => String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
+
+// Situações em português, com o tom do chip.
+const STATUS = {
+  exact: ["Conciliada", "green"], approved: ["Aprovada", "green"], manual: ["Manual", "green"], paid: ["Paga", "green"],
+  resolved: ["Resolvida", "green"], active: ["Ativa", "green"], succeeded: ["Sucesso", "green"], extracted: ["Processado", "green"],
+  completed: ["Concluída", "green"], success: ["Sucesso", "green"], trialing: ["Em teste", "blue"],
+  probable: ["Provável", "amber"], suggested: ["Sugerida", "amber"], partial: ["Parcial", "amber"],
+  review_required: ["Revisar", "amber"], medium: ["Média", "amber"], processing: ["Processando", "blue"],
+  received: ["Recebido", "blue"], open: ["Em aberto", "blue"], pending: ["Pendente", "amber"], running: ["Em execução", "blue"],
+  divergent: ["Divergente", "red"], duplicate: ["Duplicado", "red"], error: ["Erro", "red"], high: ["Alta", "red"],
+  failed: ["Falhou", "red"], past_due: ["Em atraso", "red"], cancelled: ["Cancelada", "red"], overdue: ["Vencida", "red"],
+  rejected: ["Rejeitada", "red"], unmatched: ["Sem par", "amber"], ambiguous: ["Ambígua", "amber"], low: ["Baixa", "blue"],
+  inactive: ["Inativa", "red"], dismissed: ["Descartada", "blue"], critical: ["Crítica", "red"],
+  reconciled: ["Conciliada", "green"], not_reconciled: ["Não conciliada", "amber"],
+};
+const chip = (status, text) => {
+  const [label, tone] = STATUS[status] || [status || "—", "blue"];
+  return h("span", { class: "chip tone-" + tone }, text || label);
+};
 
 function toast(message, error = false) {
   const el = h("div", { class: "toast" + (error ? " error" : "") }, message);
@@ -46,11 +129,11 @@ function toast(message, error = false) {
 }
 
 function table(columns, rows, empty = "Nenhum registro.") {
-  if (!rows.length) return h("p", { class: "muted" }, empty);
-  return h("table", {},
+  if (!rows.length) return h("div", { class: "empty" }, empty);
+  return h("div", { class: "table-wrap" }, h("table", {},
     h("thead", {}, h("tr", {}, columns.map((c) => h("th", { class: c.num ? "num" : "" }, c.label)))),
     h("tbody", {}, rows.map((row) => h("tr", {}, columns.map((c) =>
-      h("td", { class: c.num ? "num" : "" }, c.render ? c.render(row) : row[c.key] ?? "—"))))));
+      h("td", { class: c.num ? "num" : "" }, c.render ? c.render(row) : row[c.key] ?? "—")))))));
 }
 
 function field(label, input) { return h("div", { class: "field" }, h("label", {}, label), input); }
@@ -63,6 +146,122 @@ function formValues(form) {
   }
   return data;
 }
+
+function card(title, ...children) {
+  return h("div", { class: "card" }, title ? h("div", { class: "card-head" }, ...[].concat(title)) : null, ...children);
+}
+const heading = (text, extra) => [h("h2", {}, text), extra || null];
+
+function pageHead(title, subtitle, ...actions) {
+  return h("div", { class: "page-head" },
+    h("div", {}, h("h1", {}, title), subtitle ? h("p", {}, subtitle) : null),
+    actions.length ? h("div", { class: "actions" }, actions) : null);
+}
+
+function kpi(iconName, tone, label, value, trend) {
+  return h("div", { class: "card kpi" },
+    h("div", { class: "ico tone-" + tone }, icon(iconName, 20)),
+    h("div", {}, h("div", { class: "label" }, label), h("div", { class: "value" }, value), trend || null));
+}
+
+function trendLine(current, previous, inverse = false) {
+  const c = Number(current) || 0, p = Number(previous) || 0;
+  if (!p) return h("div", { class: "trend muted" }, "sem base no mês anterior");
+  const pct = ((c - p) / Math.abs(p)) * 100;
+  const good = inverse ? pct <= 0 : pct >= 0;
+  return h("div", { class: "trend " + (good ? "up" : "down") },
+    `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs mês anterior`);
+}
+
+function tabs(items, active, hrefFor) {
+  return h("div", { class: "tabs" }, items.map(([key, label, count]) =>
+    h("a", { href: hrefFor(key), class: key === active ? "active" : "" }, label,
+      count !== undefined && count !== null ? h("span", { class: "count" }, num(count)) : null)));
+}
+
+function modal(title, body, { onSubmit, submitLabel = "Salvar", wide = false } = {}) {
+  const close = () => back.remove();
+  const form = h("form", { onsubmit: submitter(async (data, el) => { await onSubmit(data, el); close(); }) },
+    body, h("div", { class: "foot" }, h("button", { type: "button", onclick: close }, "Cancelar"),
+      onSubmit ? h("button", { class: "primary", type: "submit" }, submitLabel) : null));
+  const box = h("div", { class: "modal" }, h("div", { class: "card-head" }, h("h2", {}, title),
+    h("button", { class: "ghost", type: "button", "aria-label": "Fechar", onclick: close }, icon("x"))), form);
+  if (wide) box.style.width = "min(900px, 100%)";
+  const back = h("div", { class: "modal-back", onclick: (e) => { if (e.target === back) close(); } }, box);
+  document.body.append(back);
+  const first = box.querySelector("input, select, textarea");
+  if (first) first.focus();
+  return close;
+}
+
+// ------------------------------------------------------------------ gráficos (SVG)
+
+function lineChart(labels, series, { height = 240 } = {}) {
+  const W = 640, H = height, L = 64, R = 14, T = 14, B = 30;
+  const values = series.flatMap((x) => x.values.map(Number));
+  const max = niceMax(Math.max(1, ...values));
+  const x = (i) => L + (labels.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (labels.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - Number(v) / max);
+  const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Gráfico de linhas" });
+  for (let k = 0; k <= 4; k++) {
+    const v = (max * k) / 4;
+    svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "#e5e9f2" }),
+      s("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, compact(v)));
+  }
+  labels.forEach((label, i) => svg.append(s("text", { x: x(i), y: H - 8, "text-anchor": "middle" }, label)));
+  for (const serie of series) {
+    const points = serie.values.map((v, i) => `${x(i)},${y(v)}`);
+    if (points.length > 1) {
+      svg.append(s("path", { d: `M${x(0)},${y(0)} L${points.join(" L")} L${x(points.length - 1)},${y(0)} Z`,
+        fill: serie.color, "fill-opacity": "0.08", stroke: "none" }));
+    }
+    svg.append(s("polyline", { points: points.join(" "), fill: "none", stroke: serie.color, "stroke-width": 2.5,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    serie.values.forEach((v, i) => svg.append(s("circle", { cx: x(i), cy: y(v), r: 4, fill: "#fff", stroke: serie.color, "stroke-width": 2 },
+      s("title", {}, `${serie.name} · ${labels[i]}: ${brl(v)}`))));
+  }
+  return svg;
+}
+
+function niceMax(v) {
+  const power = Math.pow(10, Math.floor(Math.log10(v)));
+  const step = [1, 2, 2.5, 5, 10].find((m) => m * power >= v) * power;
+  return step;
+}
+
+function donut(segments, centerTop, centerBottom) {
+  const total = segments.reduce((a, x) => a + Number(x.value || 0), 0);
+  const r = 62, c = 2 * Math.PI * r;
+  const svg = s("svg", { class: "chart", viewBox: "0 0 180 180", role: "img", "aria-label": "Gráfico de rosca" },
+    s("circle", { cx: 90, cy: 90, r, fill: "none", stroke: "#eef1f7", "stroke-width": 20 }));
+  let offset = 0;
+  for (const seg of segments) {
+    const len = total ? (Number(seg.value) / total) * c : 0;
+    if (len > 0) {
+      svg.append(s("circle", { cx: 90, cy: 90, r, fill: "none", stroke: seg.color, "stroke-width": 20,
+        "stroke-dasharray": `${len} ${c - len}`, "stroke-dashoffset": -offset, transform: "rotate(-90 90 90)" },
+        s("title", {}, `${seg.label}: ${num(seg.value)}`)));
+    }
+    offset += len;
+  }
+  svg.append(s("text", { x: 90, y: 88, "text-anchor": "middle", "font-size": 24, "font-weight": 700, fill: "#16213b" }, centerTop),
+    s("text", { x: 90, y: 108, "text-anchor": "middle", "font-size": 11, fill: "#6b7690" }, centerBottom));
+  const legend = h("div", { class: "legend" }, segments.map((seg) => {
+    const dot = h("i"); dot.style.background = seg.color;
+    return h("div", {}, dot, seg.label, h("b", {}, num(seg.value)));
+  }));
+  const wrap = h("div", { class: "grid cols-2e" }, svg, h("div", { class: "center-v" }, legend));
+  wrap.style.alignItems = "center";
+  return wrap;
+}
+
+function chartLegend(items) {
+  return h("div", { class: "chart-legend" }, items.map(([label, color]) => {
+    const dot = h("i"); dot.style.background = color; return h("span", {}, dot, label);
+  }));
+}
+
+const COLORS = { blue: "#2563eb", green: "#16a34a", red: "#dc2626", amber: "#d97706", purple: "#7c3aed", gray: "#cbd5e1" };
 
 // ------------------------------------------------------------------ API
 
@@ -109,7 +308,7 @@ async function refreshSession() {
 }
 
 function logoutLocal() {
-  state.access = null; state.refresh = null; state.me = null;
+  state.access = null; state.refresh = null; state.me = null; state.plan = undefined; state.notifications = null;
   sessionStorage.removeItem("refresh_token");
 }
 
@@ -122,21 +321,27 @@ async function download(path, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+const safe = (promise, fallback) => promise.catch(() => fallback);
+
 // ------------------------------------------------------------------ rotas
 
 const PAGES = {
-  painel: ["Painel", pageDashboard],
-  documentos: ["Documentos", pageDocuments],
-  conciliacao: ["Conciliação bancária", pageReconciliation],
-  financeiro: ["Contas a pagar e receber", pageFinancial],
-  fiscal: ["Conciliação fiscal", pageFiscal],
-  tributos: ["Tributos (CBS)", pageTax],
-  integracoes: ["Integrações", pageIntegrations],
-  assistente: ["Assistente IA", pageAgent],
-  relatorios: ["Relatórios", pageReports],
-  equipe: ["Equipe", pageTeam],
-  assinatura: ["Assinatura", pageBilling],
+  painel: ["Dashboard", "home", pageDashboard],
+  documentos: ["Documentos", "file", pageDocuments],
+  movimentacoes: ["Movimentações", "swap", pageTransactions],
+  conciliacao: ["Conciliação", "check", pageReconciliation],
+  financeiro: ["Contas a pagar/receber", "wallet", pageFinancial],
+  fiscal: ["Conciliação fiscal", "receipt", pageFiscal],
+  tributos: ["Receita Federal", "landmark", pageTax],
+  assistente: ["Assistente IA", "sparkles", pageAgent],
+  relatorios: ["Relatórios", "chart", pageReports],
+  empresas: ["Empresas", "building", pageCompanies],
+  configuracoes: ["Configurações", "gear", pageSettings],
 };
+// Endereços antigos continuam funcionando.
+const ALIASES = { integracoes: "configuracoes?aba=integracoes", equipe: "configuracoes?aba=usuarios",
+  assinatura: "configuracoes?aba=plano" };
+const NO_COMPANY_OK = ["empresas", "configuracoes"];
 const PUBLIC = { login: pageLogin, cadastro: pageRegister, "esqueci-senha": pageForgot,
   "redefinir-senha": pageReset, convite: pageInvitation };
 
@@ -149,6 +354,7 @@ async function render() {
   const root = document.getElementById("root");
   const { name, params } = route();
 
+  if (ALIASES[name]) { location.replace("#/" + ALIASES[name]); return; }
   if (PUBLIC[name]) { root.replaceChildren(PUBLIC[name](params)); return; }
   if (!state.access && state.refresh) await refreshSession();
   if (!state.access) { location.hash = "#/login"; return; }
@@ -159,22 +365,24 @@ async function render() {
     chooseContext();
   }
 
-  const page = PAGES[name] || PAGES.painel;
-  const main = h("div", { class: "main" }, topbar(), h("h1", {}, page[0]));
-  root.replaceChildren(h("div", { class: "layout" }, sidebar(name), main));
-  const body = h("div", {}, h("p", { class: "muted" }, "Carregando…"));
-  main.append(body);
-  if (!state.companyId && !["equipe", "assinatura"].includes(name)) {
-    body.replaceChildren(h("p", {}, "Nenhuma empresa disponível. Cadastre uma empresa para começar."));
+  const key = PAGES[name] ? name : "painel";
+  const page = PAGES[key];
+  document.title = `${page[0]} · ConciliAI`;
+  const content = h("div", { class: "content" }, h("p", { class: "muted" }, "Carregando…"));
+  root.replaceChildren(h("div", { class: "layout" }, sidebar(key), h("div", { class: "main" }, topbar(), content)));
+  loadChrome();
+  if (!state.companyId && !NO_COMPANY_OK.includes(key)) {
+    content.replaceChildren(pageHead(page[0]), card(null, h("div", { class: "empty" },
+      "Nenhuma empresa disponível. ", h("a", { href: "#/empresas" }, "Cadastre uma empresa"), " para começar.")));
     return;
   }
-  try { body.replaceChildren(await page[1](params)); }
-  catch (error) { body.replaceChildren(h("p", { class: "muted" }, error.message)); }
+  try { content.replaceChildren(await page[2](params)); }
+  catch (error) { content.replaceChildren(pageHead(page[0]), card(null, h("div", { class: "empty" }, error.message))); }
 }
 
 function chooseContext() {
   const memberships = state.me.memberships || [];
-  let membership = memberships.find((m) => m.tenant_id === state.tenantId) || memberships[0];
+  const membership = memberships.find((m) => m.tenant_id === state.tenantId) || memberships[0];
   state.tenantId = membership ? membership.tenant_id : null;
   const companies = membership ? membership.companies : [];
   if (!companies.some((c) => c.id === state.companyId)) state.companyId = companies[0] ? companies[0].id : null;
@@ -185,26 +393,100 @@ function chooseContext() {
 function currentMembership() {
   return (state.me.memberships || []).find((m) => m.tenant_id === state.tenantId);
 }
+const isAdmin = () => ["owner", "admin"].includes((currentMembership() || {}).role);
+const ROLE_LABEL = { owner: "Proprietário", admin: "Administrador", accountant: "Contador", user: "Usuário" };
+
+async function reloadMe() {
+  state.me = await api("/auth/me", { company: false });
+  chooseContext();
+}
 
 function sidebar(active) {
-  return h("nav", { class: "sidebar" }, h("div", { class: "brand" }, "Conciliação IA"),
-    Object.entries(PAGES).map(([key, [label]]) =>
-      h("a", { href: "#/" + key, class: key === active ? "active" : "" }, label)));
+  const planName = h("strong", {}, state.plan ? state.plan.name : "Seu plano");
+  const planInfo = h("div", { class: "small" }, state.plan ? state.plan.info : "Veja limites e uso");
+  return h("nav", { class: "sidebar" },
+    h("div", { class: "brand" }, h("span", { class: "logo" }, icon("check", 18)), "ConciliAI"),
+    h("div", { class: "nav" }, Object.entries(PAGES).map(([key, [label, ico]]) =>
+      h("a", { href: "#/" + key, class: key === active ? "active" : "" }, icon(ico), label))),
+    h("div", { class: "plan-card", id: "plan-card" }, planName, planInfo,
+      h("button", { class: "primary small", onclick: () => { location.hash = "#/configuracoes?aba=plano"; } }, "Upgrade")));
 }
 
 function topbar() {
   const memberships = state.me.memberships || [];
-  const tenantSelect = h("select", { onchange: (e) => { state.tenantId = e.target.value; state.companyId = null; chooseContext(); render(); } },
-    memberships.map((m) => h("option", { value: m.tenant_id, selected: m.tenant_id === state.tenantId }, `${m.tenant_name} (${m.role})`)));
   const membership = currentMembership();
-  const companySelect = h("select", { onchange: (e) => { state.companyId = e.target.value; localStorage.setItem("company_id", state.companyId); render(); } },
-    (membership ? membership.companies : []).map((c) => h("option", { value: c.id, selected: c.id === state.companyId }, c.legal_name)));
-  return h("div", { class: "topbar" }, tenantSelect, companySelect,
-    h("span", { class: "muted" }, state.me.full_name),
-    h("button", { onclick: async () => {
+  const search = h("input", { type: "search", placeholder: "Buscar movimentações, contrapartes, documentos…", "aria-label": "Buscar" });
+  const searchForm = h("form", { class: "search", onsubmit: (e) => {
+    e.preventDefault();
+    location.hash = "#/movimentacoes?q=" + encodeURIComponent(search.value.trim());
+  } }, icon("search"), search);
+
+  const tenantSelect = memberships.length > 1 ? h("select", { "aria-label": "Organização", onchange: (e) => {
+    state.tenantId = e.target.value; state.companyId = null; state.plan = undefined; state.notifications = null; chooseContext(); render();
+  } }, memberships.map((m) => h("option", { value: m.tenant_id, selected: m.tenant_id === state.tenantId }, m.tenant_name))) : null;
+  const companies = membership ? membership.companies : [];
+  const companySelect = companies.length ? h("select", { "aria-label": "Empresa", onchange: (e) => {
+    state.companyId = e.target.value; state.notifications = null; localStorage.setItem("company_id", state.companyId); render();
+  } }, companies.map((c) => h("option", { value: c.id, selected: c.id === state.companyId }, c.trade_name || c.legal_name))) : null;
+
+  const badgeDot = h("span", { class: "dot hidden", id: "notif-count" });
+  const bell = h("div", { class: "rel" }, h("button", { class: "icon-btn", "aria-label": "Notificações", onclick: (e) => {
+    e.stopPropagation(); toggleNotifications(bell);
+  } }, icon("bell"), badgeDot));
+
+  return h("header", { class: "topbar" }, searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
+    h("div", { class: "user" }, h("div", { class: "avatar" }, initials(state.me.full_name)),
+      h("div", {}, h("div", { class: "name" }, state.me.full_name),
+        h("div", { class: "role" }, membership ? ROLE_LABEL[membership.role] || membership.role : ""))),
+    h("button", { class: "icon-btn", title: "Sair", "aria-label": "Sair", onclick: async () => {
       try { await api("/auth/logout", { method: "POST", body: { refresh_token: state.refresh }, company: false }); } catch {}
       logoutLocal(); location.hash = "#/login";
-    } }, "Sair"));
+    } }, icon("logout")));
+}
+
+// Plano na barra lateral e contador de notificações: carregados em segundo plano.
+async function loadChrome() {
+  if (state.plan === undefined && state.tenantId) {
+    state.plan = null;
+    const sub = await safe(api(`/billing/tenants/${state.tenantId}/subscription`, { company: false }), null);
+    if (sub && sub.plan) {
+      const status = sub.subscription && sub.subscription.status === "trialing" && sub.subscription.trial_ends_at
+        ? `Teste até ${dateBR(sub.subscription.trial_ends_at)}` : (STATUS[sub.subscription && sub.subscription.status] || ["Ativo"])[0];
+      state.plan = { name: "Plano " + sub.plan.name, info: status };
+    }
+  }
+  const box = document.getElementById("plan-card");
+  if (box && state.plan) { box.children[0].textContent = state.plan.name; box.children[1].textContent = state.plan.info; }
+
+  if (state.companyId && state.notifications === null) {
+    state.notifications = [];
+    const d = await safe(api("/dashboard"), null);
+    if (d) state.notifications = notificationsFrom(d);
+  }
+  const dot = document.getElementById("notif-count");
+  if (dot && state.notifications && state.notifications.length) {
+    dot.textContent = String(state.notifications.length); dot.classList.remove("hidden");
+  }
+}
+
+function notificationsFrom(d) {
+  const list = d.financial.alerts.map((a) => ({ text: a, href: "#/financeiro?status=overdue", tone: "warn" }));
+  if (d.reconciliation.divergent) list.push({ text: `${d.reconciliation.divergent} divergência(s) na conciliação bancária.`, href: "#/conciliacao?aba=divergencias" });
+  if (d.reconciliation.pending_review) list.push({ text: `${d.reconciliation.pending_review} conciliação(ões) aguardando revisão.`, href: "#/conciliacao?aba=pendentes", tone: "warn" });
+  if (d.fiscal_findings.open_total) list.push({ text: `${d.fiscal_findings.open_total} pendência(s) fiscal(is) em aberto.`, href: "#/fiscal" });
+  if (Number(d.tax.cbs_open_debits)) list.push({ text: `CBS em aberto: ${brl(d.tax.cbs_open_debits)}.`, href: "#/tributos", tone: "warn" });
+  return list;
+}
+
+function toggleNotifications(anchor) {
+  const existing = anchor.querySelector(".menu");
+  if (existing) { existing.remove(); return; }
+  const items = state.notifications || [];
+  const menu = h("div", { class: "menu", onclick: (e) => e.stopPropagation() }, h("h3", {}, "Notificações"),
+    items.length ? items.map((n) => h("a", { href: n.href, class: "alert-row" + (n.tone === "warn" ? " warn" : ""),
+      onclick: () => menu.remove() }, icon("alert"), n.text)) : h("div", { class: "empty" }, "Nada pendente por aqui."));
+  anchor.append(menu);
+  setTimeout(() => document.addEventListener("click", () => menu.remove(), { once: true }));
 }
 
 window.addEventListener("hashchange", render);
@@ -212,8 +494,17 @@ window.addEventListener("DOMContentLoaded", render);
 
 // ------------------------------------------------------------------ autenticação
 
-function authCard(title, form, links) {
-  return h("div", { class: "auth card" }, h("h1", {}, title), form, h("p", { class: "small" }, links));
+function authCard(title, subtitle, form, links) {
+  return h("div", { class: "auth" },
+    h("div", { class: "auth-brand" },
+      h("div", { class: "brand" }, h("span", { class: "logo" }, icon("check", 18)), "ConciliAI"),
+      h("div", {}, h("h1", {}, "Conciliação financeira e fiscal com inteligência artificial"),
+        h("p", {}, "Extratos, contabilidade, notas fiscais e CBS em um só lugar, com conferência automática e trilha de auditoria."),
+        h("ul", {}, ["Conciliação bancária automática com revisão assistida", "Cruzamento de notas fiscais, financeiro e tributos",
+          "Assistente que responde com os dados da sua empresa"].map((t) => h("li", {}, icon("check"), t)))),
+      h("p", { class: "small" }, "Seus dados ficam isolados por organização e as credenciais são cifradas.")),
+    h("div", { class: "auth-form" }, h("div", { class: "box" }, h("h1", {}, title),
+      h("p", { class: "muted" }, subtitle), form, h("p", { class: "small center" }, links))));
 }
 
 function submitter(handler) {
@@ -222,13 +513,15 @@ function submitter(handler) {
     const button = event.target.querySelector("button[type=submit]");
     if (button) button.disabled = true;
     try { await handler(formValues(event.target), event.target); }
-    catch (error) { toast(error.message, true); }
+    catch (error) { toast(error.message, true); throw error; }
     finally { if (button) button.disabled = false; }
   };
 }
+// Variante que não propaga o erro (formulários fora de modal).
+const onForm = (handler) => { const run = submitter(handler); return (e) => run(e).catch(() => {}); };
 
 function pageLogin() {
-  return authCard("Entrar", h("form", { onsubmit: submitter(async (data) => {
+  return authCard("Entrar", "Acesse sua conta para continuar.", h("form", { onsubmit: onForm(async (data) => {
     setTokens(await api("/auth/login", { method: "POST", body: data, company: false }));
     state.me = null; location.hash = "#/painel"; render();
   }) },
@@ -242,7 +535,7 @@ function pageRegister() {
   const companyFields = h("div", { hidden: true },
     field("Razão social", h("input", { name: "company_legal_name" })),
     field("CNPJ", h("input", { name: "company_cnpj" })));
-  return authCard("Criar conta", h("form", { onsubmit: submitter(async (data) => {
+  return authCard("Criar conta", "Comece o período de teste grátis.", h("form", { onsubmit: onForm(async (data) => {
     await api("/auth/register", { method: "POST", body: data, company: false });
     setTokens(await api("/auth/login", { method: "POST", body: { email: data.email, password: data.password }, company: false }));
     state.me = null; location.hash = "#/painel"; render();
@@ -260,7 +553,7 @@ function pageRegister() {
 }
 
 function pageForgot() {
-  return authCard("Recuperar senha", h("form", { onsubmit: submitter(async (data) => {
+  return authCard("Recuperar senha", "Enviaremos as instruções para o seu e-mail.", h("form", { onsubmit: onForm(async (data) => {
     const result = await api("/auth/password-reset/request", { method: "POST", body: data, company: false });
     toast(result.message);
   }) }, field("E-mail", h("input", { name: "email", type: "email", required: true })),
@@ -268,7 +561,7 @@ function pageForgot() {
 }
 
 function pageReset(params) {
-  return authCard("Nova senha", h("form", { onsubmit: submitter(async (data) => {
+  return authCard("Nova senha", "Escolha uma senha com pelo menos 8 caracteres.", h("form", { onsubmit: onForm(async (data) => {
     await api("/auth/password-reset/confirm", { method: "POST", body: { token: params.get("token"), new_password: data.new_password }, company: false });
     toast("Senha redefinida. Entre novamente."); location.hash = "#/login";
   }) }, field("Nova senha", h("input", { name: "new_password", type: "password", minlength: 8, required: true })),
@@ -276,138 +569,304 @@ function pageReset(params) {
 }
 
 function pageInvitation(params) {
-  return authCard("Aceitar convite", h("form", { onsubmit: submitter(async (data) => {
-    setTokens(await api("/auth/invitations/accept", { method: "POST", body: { token: params.get("token"), ...data }, company: false }));
-    state.me = null; location.hash = "#/painel"; render();
-  }) },
-    h("p", { class: "muted small" }, "Se você já tem conta com este e-mail, entre primeiro e abra o link novamente."),
-    field("Seu nome", h("input", { name: "full_name" })),
-    field("Crie uma senha", h("input", { name: "password", type: "password", minlength: 8 })),
-    h("button", { class: "primary", type: "submit" }, "Entrar na organização")), [h("a", { href: "#/login" }, "Entrar")]);
+  return authCard("Aceitar convite", "Se você já tem conta com este e-mail, entre primeiro e abra o link novamente.",
+    h("form", { onsubmit: onForm(async (data) => {
+      setTokens(await api("/auth/invitations/accept", { method: "POST", body: { token: params.get("token"), ...data }, company: false }));
+      state.me = null; location.hash = "#/painel"; render();
+    }) },
+      field("Seu nome", h("input", { name: "full_name" })),
+      field("Crie uma senha", h("input", { name: "password", type: "password", minlength: 8 })),
+      h("button", { class: "primary", type: "submit" }, "Entrar na organização")), [h("a", { href: "#/login" }, "Entrar")]);
 }
 
-// ------------------------------------------------------------------ painel
-
-function stat(label, value) {
-  return h("div", { class: "card stat" }, h("div", { class: "label" }, label), h("div", { class: "value" }, value));
-}
+// ------------------------------------------------------------------ dashboard
 
 async function pageDashboard() {
   const d = await api("/dashboard");
-  const max = Math.max(1, ...d.cash_flow.flatMap((m) => [Number(m.inflow), Number(m.outflow)]));
+  state.notifications = notificationsFrom(d);
+  const r = d.reconciliation;
+  const flow = d.cash_flow;
+  const cur = flow[flow.length - 1] || { inflow: 0, outflow: 0, net: 0 };
+  const prev = flow[flow.length - 2] || { inflow: 0, outflow: 0, net: 0 };
+  const rate = r.reconciliation_rate === null ? "—" : r.reconciliation_rate.replace(".", ",") + "%";
+  const conciliated = r.reconciled, divergent = r.divergent || 0;
+  const pending = Math.max(0, r.pending - divergent);
+
+  const alerts = notificationsFrom(d);
+  const quick = [["upload", "Enviar documento", "#/documentos"], ["play", "Executar conciliação", "#/conciliacao?executar=1"],
+    ["sparkles", "Perguntar à IA", "#/assistente"], ["download", "Gerar relatório", "#/relatorios"]];
+
   return h("div", {},
-    h("div", { class: "grid" },
-      stat("Conciliação", d.reconciliation.reconciliation_rate === null ? "—" : d.reconciliation.reconciliation_rate.replace(".", ",") + "%"),
-      stat("Transações pendentes", d.reconciliation.pending),
-      stat("Itens para revisão", d.reconciliation.pending_review),
-      stat("Pendências fiscais", d.fiscal_findings.open_total),
-      stat("A pagar vencido", brl(d.financial.payable.overdue_amount)),
-      stat("A receber vencido", brl(d.financial.receivable.overdue_amount)),
-      stat("CBS em aberto", brl(d.tax.cbs_open_debits))),
-    h("div", { class: "card" }, h("h2", {}, "Fluxo de caixa (extrato)"),
-      h("div", { class: "bars" }, d.cash_flow.map((m) => h("div", { class: "col", title: `Entradas ${brl(m.inflow)} · Saídas ${brl(m.outflow)}` },
-        h("div", { class: "pair" },
-          h("div", { class: "in", style: `height:${Math.round(Number(m.inflow) / max * 100)}%` }),
-          h("div", { class: "out", style: `height:${Math.round(Number(m.outflow) / max * 100)}%` })),
-        h("span", { class: "small muted" }, m.month)))),
-      h("p", { class: "small muted" }, "Verde: entradas · Vermelho: saídas")),
-    d.financial.alerts.length ? h("div", { class: "card" }, h("h2", {}, "Alertas"), h("ul", {}, d.financial.alerts.map((a) => h("li", {}, a)))) : null);
+    pageHead("Dashboard", "Visão geral da conciliação, do caixa e das pendências da empresa.",
+      h("button", { onclick: () => { location.hash = "#/relatorios"; } }, icon("download"), "Exportar"),
+      h("button", { class: "primary", onclick: () => { location.hash = "#/conciliacao?executar=1"; } }, icon("play"), "Executar conciliação")),
+    h("div", { class: "grid kpis" },
+      kpi("arrowUp", "green", "Entradas do mês", brl(cur.inflow), trendLine(cur.inflow, prev.inflow)),
+      kpi("arrowDown", "red", "Saídas do mês", brl(cur.outflow), trendLine(cur.outflow, prev.outflow, true)),
+      kpi("check", "blue", "Taxa de conciliação", rate, h("div", { class: "trend muted" }, `${num(conciliated)} de ${num(r.bank_transactions)} transações`)),
+      kpi("alert", "amber", "Pendências", num(r.pending + r.pending_review + d.fiscal_findings.open_total),
+        h("div", { class: "trend muted" }, `${num(r.pending_review)} para revisar · ${num(d.fiscal_findings.open_total)} fiscais`))),
+    h("div", { class: "grid cols-2" },
+      card(heading("Fluxo financeiro", chartLegend([["Entradas", COLORS.green], ["Saídas", COLORS.red]])),
+        lineChart(flow.map((m) => monthLabel(m.month)), [
+          { name: "Entradas", color: COLORS.green, values: flow.map((m) => m.inflow) },
+          { name: "Saídas", color: COLORS.red, values: flow.map((m) => m.outflow) }])),
+      card(heading("Status da conciliação"),
+        donut([{ label: "Conciliadas", value: conciliated, color: COLORS.green },
+          { label: "Pendentes", value: pending, color: COLORS.amber },
+          { label: "Divergências", value: divergent, color: COLORS.red }], rate, "conciliado"))),
+    h("div", { class: "grid cols-3", style: "margin-top:16px" },
+      card(heading("Alertas", h("span", { class: "chip tone-red" }, num(alerts.length))),
+        alerts.length ? alerts.slice(0, 6).map((a) => h("a", { href: a.href, class: "alert-row" + (a.tone === "warn" ? " warn" : "") },
+          icon("alert"), a.text)) : h("div", { class: "empty" }, "Nenhum alerta. Tudo em dia.")),
+      card(heading("Contas a pagar e receber", h("a", { href: "#/financeiro" }, "Ver todas")),
+        summaryLine("A pagar em aberto", brl(d.financial.payable.open_balance)),
+        summaryLine("A pagar vencido", brl(d.financial.payable.overdue_amount), "down"),
+        summaryLine("A receber em aberto", brl(d.financial.receivable.open_balance)),
+        summaryLine("A receber vencido", brl(d.financial.receivable.overdue_amount), "down"),
+        summaryLine("CBS em aberto", brl(d.tax.cbs_open_debits))),
+      card(heading("Ações rápidas"), h("div", { class: "quick" }, quick.map(([ico, label, href]) =>
+        h("button", { onclick: () => { location.hash = href; } }, h("span", { class: "kpi" }, h("span", { class: "ico tone-blue" }, icon(ico))), label))))));
+}
+
+function summaryLine(label, value, tone) {
+  return h("div", { class: "list-item" }, h("div", { class: "grow muted" }, label), h("strong", { class: tone || "" }, value));
 }
 
 // ------------------------------------------------------------------ documentos
 
-async function pageDocuments() {
-  const [documents, accounts] = await Promise.all([api("/documents/"), api("/bank-accounts/")]);
-  const container = h("div", {});
-  const upload = h("form", { class: "card row", onsubmit: submitter(async (data, form) => {
-    const body = new FormData(form);
-    const created = await api("/documents/upload", { method: "POST", form: body });
-    const processed = await api(`/documents/${created.id}/process`, { method: "POST" }).catch((e) => ({ error: e.message }));
-    toast(processed.error ? `Enviado, mas o processamento falhou: ${processed.error}` : "Documento enviado e processado.", Boolean(processed.error));
-    render();
-  }) },
-    field("Arquivo (CSV, OFX, XLSX, XLS, PDF, XML, JPG, PNG)", h("input", { name: "file", type: "file", required: true })),
-    field("Origem", h("select", { name: "source" }, h("option", { value: "bank" }, "Extrato bancário"),
-      h("option", { value: "accounting" }, "Contabilidade / ERP"), h("option", { value: "fiscal" }, "Documento fiscal"))),
-    field("Conta bancária", h("select", { name: "bank_account_id" }, h("option", { value: "" }, "—"),
-      accounts.map((a) => h("option", { value: a.id }, `${a.bank_name} ${a.account_number}`)))),
-    h("button", { class: "primary", type: "submit" }, "Enviar"));
+const FILE_TONES = { pdf: "red", csv: "green", xlsx: "green", xls: "green", ofx: "blue", xml: "purple", jpg: "amber", jpeg: "amber", png: "amber" };
+const SOURCE_LABEL = { bank: "Extrato bancário", accounting: "Contabilidade / ERP", fiscal: "Documento fiscal" };
 
-  container.append(upload, table([
-    { label: "Arquivo", key: "original_name" },
-    { label: "Origem", key: "source" },
-    { label: "Tipo", key: "document_type" },
-    { label: "Situação", render: (d) => badge(d.status) },
-    { label: "Enviado em", render: (d) => dateBR(d.created_at) },
-    { label: "", render: (d) => h("span", {},
-      ["received", "error"].includes(d.status) ? h("button", { onclick: async () => {
-        try { await api(`/documents/${d.id}/process`, { method: "POST" }); toast("Processado."); render(); } catch (e) { toast(e.message, true); }
-      } }, "Processar") : null,
-      d.status === "review_required" ? h("button", { onclick: () => reviewExtraction(d, container) }, "Conferir") : null,
-      h("button", { onclick: () => download(`/documents/${d.id}/download`, d.original_name) }, "Baixar")) },
-  ], documents));
-  return container;
+async function pageDocuments() {
+  const [documents, accounts] = await Promise.all([api("/documents/"), safe(api("/bank-accounts/"), [])]);
+  const source = h("select", { name: "source" }, Object.entries(SOURCE_LABEL).map(([v, l]) => h("option", { value: v }, l)));
+  const account = h("select", { name: "bank_account_id" }, h("option", { value: "" }, "Sem conta vinculada"),
+    accounts.map((a) => h("option", { value: a.id }, `${a.nickname || a.bank_name} · ${a.account_number}`)));
+  const fileInput = h("input", { type: "file", class: "hidden", multiple: true,
+    accept: ".csv,.ofx,.xlsx,.xls,.pdf,.xml,.jpg,.jpeg,.png", onchange: () => send(fileInput.files) });
+  const progress = h("p", { class: "small muted" });
+
+  async function send(files) {
+    if (!files || !files.length) return;
+    let ok = 0;
+    for (const file of files) {
+      progress.textContent = `Enviando ${file.name}…`;
+      const body = new FormData();
+      body.append("file", file); body.append("source", source.value);
+      if (account.value) body.append("bank_account_id", account.value);
+      try {
+        const created = await api("/documents/upload", { method: "POST", form: body });
+        await api(`/documents/${created.id}/process`, { method: "POST" }).catch((e) => toast(`${file.name}: processamento falhou (${e.message})`, true));
+        ok++;
+      } catch (e) { toast(`${file.name}: ${e.message}`, true); }
+    }
+    progress.textContent = "";
+    if (ok) toast(`${ok} arquivo(s) enviado(s).`);
+    render();
+  }
+
+  const zone = h("div", { class: "dropzone", tabindex: 0, role: "button",
+    onclick: () => fileInput.click(), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") fileInput.click(); },
+    ondragover: (e) => { e.preventDefault(); zone.classList.add("over"); },
+    ondragleave: () => zone.classList.remove("over"),
+    ondrop: (e) => { e.preventDefault(); zone.classList.remove("over"); send(e.dataTransfer.files); } },
+    h("div", { class: "ico tone-blue" }, icon("upload", 26)),
+    h("h3", {}, "Arraste e solte os arquivos aqui"),
+    h("p", { class: "muted" }, "ou ", h("a", {}, "clique para selecionar")),
+    h("p", { class: "small muted" }, "CSV, OFX, XLSX, XLS, PDF, XML, JPG e PNG"));
+
+  const counts = documents.reduce((acc, d) => { acc[d.status] = (acc[d.status] || 0) + 1; return acc; }, {});
+  const recent = documents.map((d) => {
+    const ext = (d.original_name.split(".").pop() || "").toLowerCase();
+    return h("div", { class: "list-item" },
+      h("div", { class: "file-ico tone-" + (FILE_TONES[ext] || "blue") }, ext.toUpperCase().slice(0, 4)),
+      h("div", { class: "grow" }, h("div", { class: "title" }, d.original_name),
+        h("div", { class: "small muted" }, `${SOURCE_LABEL[d.source] || d.source} · ${dateTimeBR(d.created_at)}`)),
+      chip(d.status),
+      h("div", { class: "actions" },
+        ["received", "error"].includes(d.status) ? h("button", { class: "small", onclick: async () => {
+          try { await api(`/documents/${d.id}/process`, { method: "POST" }); toast("Processado."); render(); } catch (e) { toast(e.message, true); }
+        } }, "Processar") : null,
+        d.status === "review_required" ? h("button", { class: "small primary", onclick: () => reviewExtraction(d) }, "Conferir") : null,
+        h("button", { class: "small ghost", title: "Baixar", "aria-label": "Baixar", onclick: () =>
+          download(`/documents/${d.id}/download`, d.original_name).catch((e) => toast(e.message, true)) }, icon("download"))));
+  });
+
+  return h("div", {},
+    pageHead("Documentos", "Envie extratos, relatórios contábeis e notas fiscais para processamento."),
+    h("div", { class: "grid kpis" },
+      kpi("file", "blue", "Arquivos enviados", num(documents.length)),
+      kpi("check", "green", "Processados", num(counts.extracted)),
+      kpi("alert", "amber", "Para conferir", num(counts.review_required)),
+      kpi("x", "red", "Com erro", num(counts.error))),
+    h("div", { class: "grid cols-2" },
+      card(heading("Enviar arquivos"), h("div", { class: "form-grid", style: "margin-bottom:14px" },
+        field("Origem", source), field("Conta bancária", account)), zone, fileInput, progress),
+      card(heading("Como funciona"), h("div", { class: "legend" },
+        ["O arquivo é lido e as transações ou notas são extraídas.", "PDFs e imagens com leitura incerta vão para conferência.",
+          "Arquivos repetidos são identificados e não duplicam lançamentos.", "Depois, execute a conciliação em Conciliação."]
+          .map((t, i) => h("div", {}, h("span", { class: "chip tone-blue" }, String(i + 1)), t))))),
+    card(heading("Arquivos recentes", h("span", { class: "muted small" }, `${num(documents.length)} arquivo(s)`)),
+      recent.length ? recent : h("div", { class: "empty" }, "Nenhum arquivo enviado ainda.")));
 }
 
-async function reviewExtraction(doc, container) {
+async function reviewExtraction(doc) {
   const extraction = await api(`/documents/${doc.id}/extraction`);
-  const text = h("textarea", { rows: 14, style: "width:100%;font-family:monospace" }, JSON.stringify({
+  const text = h("textarea", { name: "payload", rows: 16, class: "mono" }, JSON.stringify({
     transactions: extraction.transactions || [], fiscal_documents: extraction.fiscal_documents || [] }, null, 2));
-  container.prepend(h("div", { class: "card" }, h("h2", {}, `Conferência: ${doc.original_name}`),
-    h("p", { class: "muted small" }, (extraction.issues || []).join(" ") || "Revise os dados extraídos antes de confirmar."),
-    text, h("div", { class: "row" },
-      h("button", { class: "primary", onclick: async () => {
-        try { await api(`/documents/${doc.id}/confirm`, { method: "POST", body: JSON.parse(text.value) }); toast("Dados confirmados."); render(); }
-        catch (e) { toast(e.message, true); }
-      } }, "Confirmar"),
-      h("button", { onclick: async () => { await api(`/documents/${doc.id}/discard-extraction`, { method: "POST" }); render(); } }, "Descartar"))));
+  modal(`Conferência: ${doc.original_name}`, h("div", {},
+    h("p", { class: "muted small" }, (extraction.issues || []).join(" ") || "Revise os dados extraídos antes de confirmar."), text,
+    h("button", { type: "button", class: "danger", onclick: async () => {
+      await api(`/documents/${doc.id}/discard-extraction`, { method: "POST" }); document.querySelector(".modal-back").remove(); render();
+    } }, "Descartar extração")), {
+    submitLabel: "Confirmar dados", wide: true,
+    onSubmit: async () => {
+      await api(`/documents/${doc.id}/confirm`, { method: "POST", body: JSON.parse(text.value) });
+      toast("Dados confirmados."); render();
+    } });
+}
+
+// ------------------------------------------------------------------ movimentações
+
+async function pageTransactions(params) {
+  const limit = 50;
+  const offset = Number(params.get("offset") || 0);
+  const today = new Date();
+  const filters = {
+    date_from: params.get("date_from") || isoDay(new Date(today.getFullYear(), today.getMonth() - 2, 1)),
+    date_to: params.get("date_to") || isoDay(today),
+    source: params.get("source") ?? "bank", direction: params.get("direction") || "",
+    reconciled: params.get("reconciled") || "", q: params.get("q") || "",
+  };
+  const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== ""));
+  const summaryQs = new URLSearchParams({ date_from: filters.date_from, date_to: filters.date_to });
+  const [rows, summary] = await Promise.all([api(`/transactions/?${qs}&limit=${limit}&offset=${offset}`),
+    api(`/transactions/summary?${summaryQs}`)]);
+
+  const go = (changes) => {
+    const next = new URLSearchParams({ ...filters, ...changes });
+    for (const [k, v] of [...next.entries()]) if (v === "" && k !== "source") next.delete(k);
+    location.hash = "#/movimentacoes?" + next.toString();
+  };
+  const form = h("form", { class: "filters", onsubmit: (e) => { e.preventDefault(); go({ ...formValues(form), offset: 0,
+    source: form.elements.source.value, direction: form.elements.direction.value, reconciled: form.elements.reconciled.value }); } },
+    field("De", h("input", { type: "date", name: "date_from", value: filters.date_from })),
+    field("Até", h("input", { type: "date", name: "date_to", value: filters.date_to })),
+    field("Origem", h("select", { name: "source" }, [["", "Todas"], ["bank", "Extrato"], ["accounting", "Contabilidade"]]
+      .map(([v, l]) => h("option", { value: v, selected: v === filters.source }, l)))),
+    field("Tipo", h("select", { name: "direction" }, [["", "Entradas e saídas"], ["in", "Entradas"], ["out", "Saídas"]]
+      .map(([v, l]) => h("option", { value: v, selected: v === filters.direction }, l)))),
+    field("Situação", h("select", { name: "reconciled" }, [["", "Todas"], ["true", "Conciliadas"], ["false", "Não conciliadas"]]
+      .map(([v, l]) => h("option", { value: v, selected: v === filters.reconciled }, l)))),
+    field("Busca", h("input", { name: "q", value: filters.q, placeholder: "Descrição, contraparte ou CPF/CNPJ" })),
+    h("button", { class: "primary", type: "submit" }, icon("search"), "Filtrar"));
+
+  return h("div", {},
+    pageHead("Movimentações", "Transações do extrato e da contabilidade, com a situação de conciliação."),
+    h("div", { class: "grid kpis" },
+      kpi("arrowUp", "green", "Entradas no período", brl(summary.inflow)),
+      kpi("arrowDown", "red", "Saídas no período", brl(summary.outflow)),
+      kpi("swap", "blue", "Transações do extrato", num(summary.transactions)),
+      kpi("alert", "amber", "Não conciliadas", num(summary.pending))),
+    card(null, form, table([
+      { label: "Data", render: (t) => dateBR(t.transaction_date) },
+      { label: "Descrição", render: (t) => h("div", {}, h("div", {}, t.description),
+        t.counterparty_name ? h("div", { class: "small muted" }, t.counterparty_name) : null) },
+      { label: "Origem", render: (t) => t.source === "accounting" ? "Contabilidade" : "Extrato" },
+      { label: "Situação", render: (t) => chip(t.reconciled ? "reconciled" : "not_reconciled") },
+      { label: "Valor", num: true, render: (t) => h("strong", { class: Number(t.amount) < 0 ? "down" : "up" }, brl(t.amount)) },
+    ], rows, "Nenhuma movimentação encontrada com esses filtros."),
+      h("div", { class: "pager" }, h("span", {}, rows.length ? `Exibindo ${offset + 1}–${offset + rows.length}` : ""),
+        h("div", { class: "actions" },
+          h("button", { class: "small", disabled: offset === 0, onclick: () => go({ offset: Math.max(0, offset - limit) }) }, "Anterior"),
+          h("button", { class: "small", disabled: rows.length < limit, onclick: () => go({ offset: offset + limit }) }, "Próxima")))));
 }
 
 // ------------------------------------------------------------------ conciliação
 
-async function pageReconciliation(params) {
-  const id = params.get("id");
-  if (id) return reconciliationDetail(id);
-  const [runs, documents] = await Promise.all([api("/reconciliations/"), api("/documents/?status=extracted")]);
-  const options = (source) => documents.filter((d) => d.source === source).map((d) => h("option", { value: d.id }, d.original_name));
-  return h("div", {},
-    h("form", { class: "card row", onsubmit: submitter(async (data) => {
-      const result = await api("/reconciliations/", { method: "POST", body: { ...data, rerun: Boolean(data.rerun) } });
-      location.hash = "#/conciliacao?id=" + result.id;
-    }) },
-      field("Extrato", h("select", { name: "bank_document_id", required: true }, options("bank"))),
-      field("Contabilidade", h("select", { name: "accounting_document_id", required: true }, options("accounting"))),
-      field("Sinais da contabilidade", h("select", { name: "accounting_sign" },
-        h("option", { value: "auto" }, "Detectar"), h("option", { value: "same" }, "Iguais ao banco"), h("option", { value: "inverted" }, "Invertidos"))),
-      h("label", {}, h("input", { type: "checkbox", name: "rerun" }), " Reprocessar pendências"),
-      h("button", { class: "primary", type: "submit" }, "Conciliar")),
-    table([
-      { label: "Data", render: (r) => dateBR(r.created_at) },
-      { label: "Situação", render: (r) => badge(r.status) },
-      { label: "Resultados", render: (r) => Object.entries(r.match_counts).map(([k, v]) => `${k}: ${v}`).join(" · ") },
-      { label: "", render: (r) => h("a", { href: "#/conciliacao?id=" + r.id }, "Abrir") },
-    ], runs));
-}
+const MATCH_GROUPS = {
+  todas: null,
+  conciliadas: ["exact", "approved", "manual"],
+  pendentes: ["suggested", "probable", "unmatched", "ambiguous"],
+  divergencias: ["divergent", "duplicate"],
+};
 
-async function reconciliationDetail(id) {
-  const matches = await api(`/reconciliations/${id}/matches`);
-  const describe = (list) => list.map((t) => `${dateBR(t.transaction_date)} ${t.description} ${brl(t.amount)}`).join("\n") || "—";
+async function pageReconciliation(params) {
+  const [runs, dash] = await Promise.all([api("/reconciliations/"), api("/dashboard")]);
+  const r = dash.reconciliation;
+  const runId = params.get("id") || (runs[0] && runs[0].id);
+  const tab = MATCH_GROUPS[params.get("aba")] !== undefined ? params.get("aba") || "todas" : "todas";
+  const matches = runId ? await api(`/reconciliations/${runId}/matches`) : [];
+  const inGroup = (m, g) => !MATCH_GROUPS[g] || MATCH_GROUPS[g].includes(m.status);
+  const shown = matches.filter((m) => inGroup(m, tab));
+  const hrefFor = (key) => `#/conciliacao?${runId ? "id=" + runId + "&" : ""}aba=${key}`;
+
+  const describe = (list) => list.length ? list.map((t) => h("div", {}, h("span", { class: "muted small" }, dateBR(t.transaction_date) + " "),
+    t.description, " ", h("strong", {}, brl(t.amount)))) : h("span", { class: "muted" }, "—");
   const act = (m, action) => async () => {
     const note = action === "reject" ? prompt("Motivo (opcional)") : null;
-    try { await api(`/reconciliations/${id}/matches/${m.id}/${action}`, { method: "POST", body: { note } }); render(); }
+    try { await api(`/reconciliations/${runId}/matches/${m.id}/${action}`, { method: "POST", body: { note } }); state.notifications = null; render(); }
     catch (e) { toast(e.message, true); }
   };
-  return h("div", {}, h("p", {}, h("a", { href: "#/conciliacao" }, "← Voltar")),
-    table([
-      { label: "Situação", render: (m) => badge(m.status) },
-      { label: "Confiança", render: (m) => m.confidence ?? "—" },
-      { label: "Extrato", render: (m) => h("span", { style: "white-space:pre-line" }, describe(m.bank_transactions)) },
-      { label: "Contabilidade", render: (m) => h("span", { style: "white-space:pre-line" }, describe(m.accounting_transactions)) },
-      { label: "Explicação", key: "explanation" },
-      { label: "", render: (m) => ["suggested", "probable", "divergent"].includes(m.status)
-        ? h("span", {}, h("button", { onclick: act(m, "approve") }, "Aprovar"), h("button", { class: "danger", onclick: act(m, "reject") }, "Rejeitar"))
-        : ["exact", "approved", "manual"].includes(m.status) ? h("button", { onclick: act(m, "undo") }, "Desfazer") : null },
-    ], matches));
+  const content = h("div", {},
+    pageHead("Conciliação bancária", "Compare o extrato com a contabilidade e revise as sugestões da IA.",
+      h("button", { class: "primary", onclick: openRunDialog }, icon("play"), "Executar Conciliação")),
+    h("div", { class: "grid kpis" },
+      kpi("swap", "blue", "Transações do extrato", num(r.bank_transactions)),
+      kpi("check", "green", "Conciliadas", num(r.reconciled), h("div", { class: "trend muted" },
+        r.reconciliation_rate === null ? "—" : r.reconciliation_rate.replace(".", ",") + "% do total")),
+      kpi("clock", "amber", "Pendentes", num(r.pending), h("div", { class: "trend muted" }, `${num(r.pending_review)} aguardando revisão`)),
+      kpi("alert", "red", "Divergências", num(r.divergent || 0))),
+    card(heading(runId ? `Resultado da conciliação de ${dateTimeBR((runs.find((x) => x.id === runId) || {}).created_at)}` : "Resultado",
+      runs.length > 1 ? h("select", { "aria-label": "Execução", onchange: (e) => { location.hash = `#/conciliacao?id=${e.target.value}&aba=${tab}`; } },
+        runs.map((x) => h("option", { value: x.id, selected: x.id === runId }, dateTimeBR(x.created_at)))) : null),
+      tabs([["todas", "Todas", matches.length], ["conciliadas", "Conciliadas", matches.filter((m) => inGroup(m, "conciliadas")).length],
+        ["pendentes", "Pendentes", matches.filter((m) => inGroup(m, "pendentes")).length],
+        ["divergencias", "Divergências", matches.filter((m) => inGroup(m, "divergencias")).length]], tab, hrefFor),
+      runId ? table([
+        { label: "Situação", render: (m) => chip(m.status) },
+        { label: "Extrato", render: (m) => describe(m.bank_transactions) },
+        { label: "Contabilidade", render: (m) => describe(m.accounting_transactions) },
+        { label: "Confiança", num: true, render: (m) => m.confidence === null || m.confidence === undefined ? "—"
+          : `${Math.round(Number(m.confidence) * (Number(m.confidence) <= 1 ? 100 : 1))}%` },
+        { label: "Explicação", render: (m) => h("span", { class: "small" }, m.explanation || "—") },
+        { label: "", render: (m) => ["suggested", "probable", "divergent"].includes(m.status)
+          ? h("div", { class: "actions" }, h("button", { class: "small primary", onclick: act(m, "approve") }, "Aprovar"),
+            h("button", { class: "small danger", onclick: act(m, "reject") }, "Rejeitar"))
+          : ["exact", "approved", "manual"].includes(m.status) ? h("button", { class: "small", onclick: act(m, "undo") }, "Desfazer") : null },
+      ], shown, "Nenhum item nesta aba.") : h("div", { class: "empty" }, "Nenhuma conciliação executada ainda. Envie um extrato e a contabilidade em Documentos e clique em Executar Conciliação.")),
+    card(heading("Histórico de execuções"), table([
+      { label: "Data", render: (x) => dateTimeBR(x.created_at) },
+      { label: "Situação", render: (x) => chip(x.status) },
+      { label: "Resultados", render: (x) => h("div", { class: "actions" }, Object.entries(x.match_counts || {}).map(([k, v]) => chip(k, `${(STATUS[k] || [k])[0]}: ${v}`))) },
+      { label: "", render: (x) => h("a", { href: "#/conciliacao?id=" + x.id }, "Abrir") },
+    ], runs, "Nenhuma execução.")));
+  if (params.get("executar")) setTimeout(openRunDialog);
+  return content;
+}
+
+async function openRunDialog() {
+  const documents = await api("/documents/?status=extracted");
+  const options = (src) => {
+    const list = documents.filter((d) => d.source === src);
+    return list.length ? list.map((d) => h("option", { value: d.id }, `${d.original_name} · ${dateBR(d.created_at)}`))
+      : h("option", { value: "" }, "Nenhum arquivo processado");
+  };
+  modal("Executar conciliação", h("div", { class: "stack" },
+    field("Extrato bancário", h("select", { name: "bank_document_id", required: true }, options("bank"))),
+    field("Contabilidade / ERP", h("select", { name: "accounting_document_id", required: true }, options("accounting"))),
+    field("Sinais da contabilidade", h("select", { name: "accounting_sign" },
+      h("option", { value: "auto" }, "Detectar automaticamente"), h("option", { value: "same" }, "Iguais ao banco"),
+      h("option", { value: "inverted" }, "Invertidos"))),
+    h("label", { class: "check" }, h("input", { type: "checkbox", name: "rerun" }), "Reprocessar pendências de execuções anteriores")), {
+    submitLabel: "Executar",
+    onSubmit: async (data) => {
+      const result = await api("/reconciliations/", { method: "POST", body: { ...data, rerun: Boolean(data.rerun) } });
+      state.notifications = null;
+      toast("Conciliação concluída.");
+      if (location.hash === "#/conciliacao?id=" + result.id) render(); else location.hash = "#/conciliacao?id=" + result.id;
+    } });
 }
 
 // ------------------------------------------------------------------ financeiro
@@ -415,40 +874,45 @@ async function reconciliationDetail(id) {
 async function pageFinancial(params) {
   const status = params.get("status") || "";
   const [summary, entries] = await Promise.all([api("/financial/summary"), api("/financial/entries" + (status ? "?status=" + status : ""))]);
-  const settle = (e) => async () => {
-    const amount = prompt("Valor da baixa", e.open_balance);
-    if (!amount) return;
-    try { await api(`/financial/entries/${e.id}/settle`, { method: "POST", body: { amount, settled_at: new Date().toISOString().slice(0, 10) } }); render(); }
-    catch (error) { toast(error.message, true); }
-  };
+  const settle = (e) => () => modal(`Baixar: ${e.description}`, h("div", { class: "form-grid" },
+    field("Valor", h("input", { name: "amount", value: e.open_balance, required: true, inputmode: "decimal" })),
+    field("Data", h("input", { name: "settled_at", type: "date", value: isoDay(new Date()), required: true }))), {
+    submitLabel: "Registrar baixa",
+    onSubmit: async (data) => { await api(`/financial/entries/${e.id}/settle`, { method: "POST", body: data }); toast("Baixa registrada."); render(); } });
+  const newEntry = () => modal("Novo lançamento", h("div", { class: "form-grid" },
+    field("Tipo", h("select", { name: "kind" }, h("option", { value: "payable" }, "A pagar"), h("option", { value: "receivable" }, "A receber"))),
+    field("Descrição", h("input", { name: "description", required: true })),
+    field("Contraparte", h("input", { name: "counterparty_name" })),
+    field("Valor", h("input", { name: "amount", required: true, inputmode: "decimal", placeholder: "1500,00" })),
+    field("Vencimento", h("input", { name: "due_date", type: "date", required: true })),
+    field("Recorrência", h("select", { name: "recurrence" }, h("option", { value: "none" }, "Nenhuma"), h("option", { value: "monthly" }, "Mensal")))), {
+    submitLabel: "Adicionar",
+    onSubmit: async (data) => { await api("/financial/entries", { method: "POST", body: data }); toast("Lançamento criado."); render(); } });
+
   return h("div", {},
-    h("div", { class: "grid" },
-      stat("A pagar em aberto", brl(summary.payable.open_balance)), stat("A pagar vencido", brl(summary.payable.overdue_amount)),
-      stat("A receber em aberto", brl(summary.receivable.open_balance)), stat("A receber vencido", brl(summary.receivable.overdue_amount))),
-    h("form", { class: "card row", onsubmit: submitter(async (data) => {
-      await api("/financial/entries", { method: "POST", body: data }); toast("Lançamento criado."); render();
-    }) },
-      field("Tipo", h("select", { name: "kind" }, h("option", { value: "payable" }, "A pagar"), h("option", { value: "receivable" }, "A receber"))),
-      field("Descrição", h("input", { name: "description", required: true })),
-      field("Valor", h("input", { name: "amount", required: true, inputmode: "decimal", placeholder: "1500.00" })),
-      field("Vencimento", h("input", { name: "due_date", type: "date", required: true })),
-      field("Recorrência", h("select", { name: "recurrence" }, h("option", { value: "none" }, "Nenhuma"), h("option", { value: "monthly" }, "Mensal"))),
-      h("button", { class: "primary", type: "submit" }, "Adicionar"),
-      h("button", { type: "button", onclick: async () => {
-        const result = await api("/financial/settlements/suggest", { method: "POST", body: {} });
-        toast(`${result.length} sugestão(ões) de baixa encontrada(s).`); render();
-      } }, "Sugerir baixas pelo extrato")),
-    h("div", { class: "row" }, ["", "open", "overdue", "paid"].map((s) =>
-      h("a", { href: "#/financeiro" + (s ? "?status=" + s : "") }, { "": "Todas", open: "Em aberto", overdue: "Vencidas", paid: "Pagas" }[s]))),
+    pageHead("Contas a pagar e receber", "Vencimentos, baixas e sugestões de baixa a partir do extrato.",
+      h("button", { onclick: async () => {
+        try { const result = await api("/financial/settlements/suggest", { method: "POST", body: {} });
+          toast(`${result.length} sugestão(ões) de baixa encontrada(s).`); render(); } catch (e) { toast(e.message, true); }
+      } }, icon("sparkles"), "Sugerir baixas pelo extrato"),
+      h("button", { class: "primary", onclick: newEntry }, icon("plus"), "Novo lançamento")),
+    h("div", { class: "grid kpis" },
+      kpi("arrowDown", "red", "A pagar em aberto", brl(summary.payable.open_balance)),
+      kpi("alert", "amber", "A pagar vencido", brl(summary.payable.overdue_amount)),
+      kpi("arrowUp", "green", "A receber em aberto", brl(summary.receivable.open_balance)),
+      kpi("clock", "purple", "A receber vencido", brl(summary.receivable.overdue_amount))),
+    card(null, tabs([["", "Todas"], ["open", "Em aberto"], ["overdue", "Vencidas"], ["paid", "Pagas"]], status,
+      (k) => "#/financeiro" + (k ? "?status=" + k : "")),
     table([
       { label: "Vencimento", render: (e) => dateBR(e.due_date) },
-      { label: "Descrição", key: "description" },
+      { label: "Descrição", render: (e) => h("div", {}, h("div", {}, e.description),
+        e.counterparty_name ? h("div", { class: "small muted" }, e.counterparty_name) : null) },
       { label: "Tipo", render: (e) => e.kind === "payable" ? "A pagar" : "A receber" },
-      { label: "Situação", render: (e) => badge(e.overdue ? "high" : e.status, e.overdue ? "vencida" : e.status) },
+      { label: "Situação", render: (e) => chip(e.overdue ? "overdue" : e.status) },
       { label: "Valor", num: true, render: (e) => brl(e.amount) },
-      { label: "Em aberto", num: true, render: (e) => brl(e.open_balance) },
-      { label: "", render: (e) => ["open", "partial"].includes(e.status) ? h("button", { onclick: settle(e) }, "Baixar") : null },
-    ], entries));
+      { label: "Em aberto", num: true, render: (e) => h("strong", {}, brl(e.open_balance)) },
+      { label: "", render: (e) => ["open", "partial"].includes(e.status) ? h("button", { class: "small", onclick: settle(e) }, "Baixar") : null },
+    ], entries, "Nenhum lançamento.")));
 }
 
 // ------------------------------------------------------------------ fiscal
@@ -458,61 +922,90 @@ async function pageFiscal() {
   const decide = (f, action) => async () => {
     const note = prompt(action === "dismiss" ? "Motivo do descarte" : "Observação (opcional)");
     if (action === "dismiss" && !note) return;
-    try { await api(`/fiscal/findings/${f.id}/${action}`, { method: "POST", body: { note } }); render(); }
+    try { await api(`/fiscal/findings/${f.id}/${action}`, { method: "POST", body: { note } }); state.notifications = null; render(); }
     catch (e) { toast(e.message, true); }
   };
   const today = new Date();
-  const first = new Date(today.getFullYear(), today.getMonth() - 1, 1).toISOString().slice(0, 10);
+  const bySeverity = findings.reduce((acc, f) => { acc[f.severity] = (acc[f.severity] || 0) + 1; return acc; }, {});
+  const runForm = h("form", { class: "filters", onsubmit: onForm(async (data) => {
+    const run = await api("/fiscal/reconciliations", { method: "POST", body: data });
+    toast(`${run.summary.detected} pendência(s) encontrada(s).`); state.notifications = null; render();
+  }) },
+    field("De", h("input", { type: "date", name: "period_start", value: isoDay(new Date(today.getFullYear(), today.getMonth() - 1, 1)), required: true })),
+    field("Até", h("input", { type: "date", name: "period_end", value: isoDay(today), required: true })),
+    h("button", { class: "primary", type: "submit" }, icon("play"), "Executar conciliação fiscal"));
   return h("div", {},
-    h("form", { class: "card row", onsubmit: submitter(async (data) => {
-      const run = await api("/fiscal/reconciliations", { method: "POST", body: data });
-      toast(`${run.summary.detected} pendência(s) encontrada(s).`); render();
-    }) },
-      field("De", h("input", { type: "date", name: "period_start", value: first, required: true })),
-      field("Até", h("input", { type: "date", name: "period_end", value: today.toISOString().slice(0, 10), required: true })),
-      h("button", { class: "primary", type: "submit" }, "Executar conciliação fiscal")),
-    h("h2", {}, "Pendências em aberto"),
-    table([
-      { label: "Gravidade", render: (f) => badge(f.severity) },
+    pageHead("Conciliação fiscal", "Cruza notas fiscais, extrato, financeiro e registros de CBS."),
+    h("div", { class: "grid kpis" },
+      kpi("receipt", "blue", "Notas fiscais", num(documents.length)),
+      kpi("alert", "red", "Pendências altas", num((bySeverity.high || 0) + (bySeverity.critical || 0))),
+      kpi("clock", "amber", "Pendências médias", num(bySeverity.medium)),
+      kpi("check", "green", "Pendências baixas", num(bySeverity.low))),
+    card(heading("Executar conciliação"), runForm),
+    card(heading("Pendências em aberto", h("span", { class: "chip tone-red" }, num(findings.length))), table([
+      { label: "Gravidade", render: (f) => chip(f.severity) },
       { label: "Pendência", render: (f) => h("div", {}, h("strong", {}, f.title), h("div", { class: "small muted" }, f.explanation)) },
+      { label: "Data", render: (f) => dateBR(f.reference_date) },
       { label: "Valor", num: true, render: (f) => brl(f.amount) },
-      { label: "", render: (f) => h("span", {}, h("button", { onclick: decide(f, "resolve") }, "Resolver"),
-        h("button", { class: "danger", onclick: decide(f, "dismiss") }, "Descartar")) },
-    ], findings, "Nenhuma pendência fiscal em aberto."),
-    h("h2", {}, "Notas fiscais"),
-    table([
+      { label: "", render: (f) => h("div", { class: "actions" }, h("button", { class: "small", onclick: decide(f, "resolve") }, "Resolver"),
+        h("button", { class: "small danger", onclick: decide(f, "dismiss") }, "Descartar")) },
+    ], findings, "Nenhuma pendência fiscal em aberto.")),
+    card(heading("Notas fiscais"), table([
       { label: "Emissão", render: (d) => dateBR(d.issue_date) },
-      { label: "Modelo", render: (d) => d.model.toUpperCase() },
+      { label: "Modelo", render: (d) => String(d.model || "").toUpperCase() },
       { label: "Número", key: "number" },
-      { label: "Tipo", render: (d) => ({ inbound: "Entrada", outbound: "Saída" }[d.direction] || "—") },
+      { label: "Tipo", render: (d) => chip(d.direction === "outbound" ? "succeeded" : "open", { inbound: "Entrada", outbound: "Saída" }[d.direction] || "—") },
       { label: "Emitente", render: (d) => d.issuer_name || d.issuer_document },
       { label: "Valor", num: true, render: (d) => brl(d.total_amount) },
       { label: "CBS", num: true, render: (d) => brl(d.taxes && d.taxes.cbs) },
-    ], documents));
+    ], documents, "Nenhuma nota fiscal importada.")));
 }
 
-// ------------------------------------------------------------------ tributos
+// ------------------------------------------------------------------ Receita Federal (CBS)
 
 async function pageTax() {
-  const [summary, debits] = await Promise.all([api("/tax/cbs/summary"), api("/tax/records?record_type=debit&status=open")]);
+  const [summary, debits, integrations] = await Promise.all([api("/tax/cbs/summary"),
+    api("/tax/records?record_type=debit&status=open"), safe(api("/integrations"), [])]);
+  const rf = integrations.find((i) => i.provider === "receita_federal_cbs" && i.status !== "inactive");
+  const totals = summary.periods.reduce((acc, p) => {
+    for (const k of ["open_debits", "credits", "payments", "estimated_balance"]) acc[k] += Number(p[k] || 0);
+    return acc;
+  }, { open_debits: 0, credits: 0, payments: 0, estimated_balance: 0 });
+  const connected = rf && rf.status === "active";
+
   return h("div", {},
-    h("p", { class: "muted small" }, summary.disclaimer),
-    table([
+    pageHead("Receita Federal", "Débitos, créditos e pagamentos de CBS consultados na Receita Federal.",
+      rf ? h("button", { class: "primary", onclick: async () => {
+        try { const r = await api(`/integrations/${rf.id}/sync`, { method: "POST" });
+          toast(`Consulta concluída: ${r.created} novo(s), ${r.updated} atualizado(s).`); render(); } catch (e) { toast(e.message, true); }
+      } }, icon("refresh"), "Consultar agora")
+        : h("button", { class: "primary", onclick: () => { location.hash = "#/configuracoes?aba=integracoes"; } }, icon("plug"), "Conectar")),
+    h("div", { class: "status-card", style: "margin-bottom:16px" },
+      h("div", { class: "ico" }, icon("landmark", 28)),
+      h("div", { class: "grow" }, h("strong", {}, connected ? "Conectado à Receita Federal" : rf ? "Conexão com problema" : "Não conectado"),
+        h("div", { class: "small" }, rf ? `${rf.name} · última consulta: ${dateTimeBR(rf.last_sync_at)}${rf.last_error ? " · " + rf.last_error : ""}`
+          : "Cadastre a integração da Receita Federal (CBS) em Configurações › Integrações.")),
+      chip(connected ? "active" : rf ? "error" : "pending", connected ? "Conectado" : rf ? "Verificar" : "Pendente")),
+    h("div", { class: "grid kpis" },
+      kpi("alert", "red", "Débitos CBS em aberto", brl(totals.open_debits)),
+      kpi("arrowUp", "green", "Créditos CBS", brl(totals.credits)),
+      kpi("card", "blue", "Pagamentos", brl(totals.payments)),
+      kpi("sparkles", "purple", "Apuração assistida", brl(totals.estimated_balance), h("div", { class: "trend muted" }, "saldo estimado"))),
+    card(heading("Apuração por competência"), h("p", { class: "muted small" }, summary.disclaimer), table([
       { label: "Competência", key: "period" },
       { label: "Débitos", num: true, render: (p) => brl(p.debits) },
       { label: "Em aberto", num: true, render: (p) => brl(p.open_debits) },
       { label: "Créditos", num: true, render: (p) => brl(p.credits) },
       { label: "Pagamentos", num: true, render: (p) => brl(p.payments) },
       { label: "Adquirente", num: true, render: (p) => brl(p.acquirer_collections) },
-      { label: "Saldo estimado", num: true, render: (p) => brl(p.estimated_balance) },
-    ], summary.periods, "Sem dados. Configure a integração com a Receita Federal em Integrações."),
-    h("h2", {}, "Débitos em aberto"),
-    table([
+      { label: "Saldo estimado", num: true, render: (p) => h("strong", {}, brl(p.estimated_balance)) },
+    ], summary.periods, "Sem dados. Conecte a Receita Federal para consultar a CBS.")),
+    card(heading("Débitos em aberto"), table([
       { label: "Competência", render: (r) => String(r.period).slice(0, 7) },
       { label: "Identificador", key: "external_id" },
       { label: "Vencimento", render: (r) => dateBR(r.due_date) },
-      { label: "Valor", num: true, render: (r) => brl(r.amount) },
-      { label: "", render: (r) => h("button", { onclick: async () => {
+      { label: "Valor", num: true, render: (r) => h("strong", {}, brl(r.amount)) },
+      { label: "", render: (r) => h("button", { class: "small", onclick: async () => {
         try {
           const result = await api("/tax/guides", { method: "POST", body: { debit_ids: [r.id] } });
           toast(`Guia ${result.guide.external_id} gerada.`);
@@ -522,168 +1015,318 @@ async function pageTax() {
           }
           render();
         } catch (e) { toast(e.message, true); }
-      } }, "Gerar guia") },
-    ], debits));
+      } }, icon("download"), "Gerar guia") },
+    ], debits, "Nenhum débito em aberto.")));
 }
 
-// ------------------------------------------------------------------ integrações
+// ------------------------------------------------------------------ assistente
 
-async function pageIntegrations() {
-  const [providers, integrations, accounts] = await Promise.all([
-    api("/integrations/providers"), api("/integrations"), api("/bank-accounts/")]);
-  const credentialBox = h("div", { class: "row" });
-  const providerSelect = h("select", { name: "provider", onchange: () => fillCredentials() },
-    providers.map((p) => h("option", { value: p.provider }, p.name)));
-  function fillCredentials() {
-    const provider = providers.find((p) => p.provider === providerSelect.value);
-    credentialBox.replaceChildren(...provider.credentials.map((c) =>
-      field(c.label + (c.required ? "" : " (opcional)"), h("input", { "data-credential": c.name, type: c.secret ? "password" : "text" }))),
-      provider.supports_sandbox ? h("label", {}, h("input", { type: "checkbox", name: "sandbox" }), " Modo demonstração (dados fictícios)") : "",
-      field("URL base (se exigida)", h("input", { name: "base_url", placeholder: "https://..." })));
+const SUGGESTIONS = ["Qual é a taxa de conciliação deste mês?", "Quais contas vencem nos próximos 7 dias?",
+  "Quais são as divergências de conciliação em aberto?", "Quanto tenho de CBS em aberto?",
+  "Quais pendências fiscais estão em aberto?", "Qual foi o fluxo de caixa dos últimos meses?"];
+
+async function pageAgent() {
+  const capabilities = await api("/ai-agent/capabilities");
+  const chat = h("div", { class: "chat", "aria-live": "polite" });
+  const bubble = (role, text) => h("div", { class: "msg " + role },
+    h("div", { class: "avatar " + (role === "user" ? "" : "bot") }, role === "user" ? initials(state.me.full_name) : icon("sparkles", 16)),
+    h("div", { class: "bubble" }, text));
+  if (state.conversationId) {
+    const history = await safe(api(`/ai-agent/conversations/${state.conversationId}`), []);
+    history.forEach((m) => chat.append(bubble(m.role, m.content)));
   }
-  fillCredentials();
-  const action = (i, path, label) => h("button", { onclick: async () => {
+  if (!chat.children.length) chat.append(bubble("assistant",
+    "Olá! Sou o assistente da ConciliAI. Pergunte sobre conciliação, contas a pagar e receber, pendências fiscais ou CBS. Respondo apenas com os dados desta empresa."));
+  const input = h("input", { name: "question", required: true, autocomplete: "off", placeholder: "Pergunte algo sobre a empresa…" });
+
+  async function ask(question) {
+    chat.append(bubble("user", question));
+    const thinking = bubble("assistant", "Analisando…");
+    chat.append(thinking); chat.scrollTop = chat.scrollHeight;
+    try {
+      const answer = await api("/ai-agent/ask", { method: "POST", body: { question, conversation_id: state.conversationId } });
+      state.conversationId = answer.conversation_id;
+      thinking.replaceWith(bubble("assistant", answer.answer));
+    } catch (e) { thinking.remove(); toast(e.message, true); }
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  return h("div", {},
+    pageHead("Assistente IA", `Motor: ${capabilities.engine === "llm" ? "inteligência artificial" : "regras"}. As respostas usam somente os dados do sistema.`,
+      h("button", { onclick: () => { state.conversationId = null; render(); } }, icon("plus"), "Nova conversa")),
+    h("div", { class: "grid cols-2" },
+      card(null, chat, h("form", { class: "chat-input", onsubmit: onForm(async (data) => { input.value = ""; await ask(data.question); }) },
+        input, h("button", { class: "primary", type: "submit", "aria-label": "Enviar" }, icon("send"), "Enviar"))),
+      h("div", { class: "stack" },
+        card(heading("Sugestões"), h("div", { class: "suggestions" },
+          SUGGESTIONS.map((q) => h("button", { type: "button", onclick: () => ask(q) }, icon("sparkles"), q)))),
+        card(heading("O que posso consultar"), h("div", { class: "legend" },
+          capabilities.tools.map((t) => h("div", {}, icon("check"), h("span", { class: "small" }, t.description))))))));
+}
+
+// ------------------------------------------------------------------ relatórios
+
+const REPORT_INFO = {
+  reconciliation: ["Conciliação bancária", "Transações conciliadas, pendentes e divergentes.", "check", "blue"],
+  divergences: ["Divergências", "Itens com diferença de valor ou data para revisar.", "alert", "red"],
+  payments: ["Pagamentos", "Contas pagas e a pagar no período.", "arrowDown", "amber"],
+  receipts: ["Recebimentos", "Contas recebidas e a receber no período.", "arrowUp", "green"],
+  fiscal_documents: ["Documentos fiscais", "Notas fiscais de entrada e saída.", "receipt", "purple"],
+  tax: ["Tributário (CBS)", "Débitos, créditos e pagamentos de CBS.", "landmark", "blue"],
+  monthly: ["Mensal da empresa", "Resumo do mês: caixa, conciliação e pendências.", "chart", "green"],
+};
+
+async function pageReports() {
+  const [reports, d] = await Promise.all([api("/reports"), api("/dashboard")]);
+  const today = new Date();
+  const start = h("input", { type: "date", value: isoDay(new Date(today.getFullYear(), today.getMonth(), 1)) });
+  const end = h("input", { type: "date", value: isoDay(today) });
+  const query = (format) => `?period_start=${start.value}&period_end=${end.value}&format=${format}`;
+  const docsTotal = Object.values(d.documents || {}).reduce((a, b) => a + b, 0);
+  const flow = d.cash_flow;
+  return h("div", {},
+    pageHead("Relatórios", "Indicadores do período e exportação em PDF ou Excel.",
+      field("De", start), field("Até", end)),
+    h("div", { class: "grid kpis" },
+      kpi("check", "blue", "Taxa de conciliação", d.reconciliation.reconciliation_rate === null ? "—" : d.reconciliation.reconciliation_rate.replace(".", ",") + "%"),
+      kpi("file", "green", "Documentos enviados", num(docsTotal)),
+      kpi("alert", "red", "Pendências fiscais", num(d.fiscal_findings.open_total)),
+      kpi("landmark", "purple", "CBS em aberto", brl(d.tax.cbs_open_debits))),
+    h("div", { class: "grid cols-2" },
+      card(heading("Saldo mensal (extrato)", chartLegend([["Entradas", COLORS.green], ["Saídas", COLORS.red], ["Saldo", COLORS.blue]])),
+        lineChart(flow.map((m) => monthLabel(m.month)), [
+          { name: "Entradas", color: COLORS.green, values: flow.map((m) => m.inflow) },
+          { name: "Saídas", color: COLORS.red, values: flow.map((m) => m.outflow) },
+          { name: "Saldo", color: COLORS.blue, values: flow.map((m) => Math.max(0, Number(m.net))) }])),
+      card(heading("Relatórios disponíveis"), reports.map((r) => {
+        const [label, desc, ico, tone] = REPORT_INFO[r.key] || [r.key, "", "file", "blue"];
+        return h("div", { class: "list-item" }, h("div", { class: "file-ico tone-" + tone }, icon(ico)),
+          h("div", { class: "grow" }, h("div", { class: "title" }, label), h("div", { class: "small muted" }, desc)),
+          h("div", { class: "actions" },
+            h("button", { class: "small", onclick: () => download(`/reports/${r.key}${query("pdf")}`, `${r.key}.pdf`).catch((e) => toast(e.message, true)) }, "PDF"),
+            h("button", { class: "small", onclick: () => download(`/reports/${r.key}${query("xlsx")}`, `${r.key}.xlsx`).catch((e) => toast(e.message, true)) }, "Excel")));
+      }))));
+}
+
+// ------------------------------------------------------------------ empresas
+
+async function pageCompanies() {
+  const companies = await api("/companies/", { company: false });
+  const memberships = state.me.memberships || [];
+  const adminTenants = memberships.filter((m) => ["owner", "admin"].includes(m.role));
+  const tenantName = (id) => (memberships.find((m) => m.tenant_id === id) || {}).tenant_name || "";
+  const newCompany = () => modal("Nova empresa", h("div", { class: "form-grid" },
+    adminTenants.length > 1 ? field("Organização", h("select", { name: "tenant_id" },
+      adminTenants.map((m) => h("option", { value: m.tenant_id, selected: m.tenant_id === state.tenantId }, m.tenant_name))))
+      : h("input", { type: "hidden", name: "tenant_id", value: (adminTenants.find((m) => m.tenant_id === state.tenantId) || adminTenants[0] || {}).tenant_id || "" }),
+    field("Razão social", h("input", { name: "legal_name", required: true, minlength: 2 })),
+    field("Nome fantasia", h("input", { name: "trade_name" })),
+    field("CNPJ", h("input", { name: "cnpj", required: true, placeholder: "00.000.000/0000-00" }))), {
+    submitLabel: "Cadastrar",
+    onSubmit: async (data) => {
+      const company = await api("/companies/", { method: "POST", body: data, company: false });
+      await reloadMe();
+      state.tenantId = company.tenant_id; state.companyId = company.id; chooseContext();
+      toast("Empresa cadastrada."); render();
+    } });
+
+  const select = (c) => () => {
+    state.tenantId = c.tenant_id; state.companyId = c.id; state.notifications = null; state.plan = undefined;
+    localStorage.setItem("tenant_id", c.tenant_id); localStorage.setItem("company_id", c.id);
+    location.hash = "#/painel";
+  };
+  const active = companies.filter((c) => c.is_active).length;
+  return h("div", {},
+    pageHead("Gestão de empresas", "Empresas atendidas pela organização.",
+      adminTenants.length ? h("button", { class: "primary", onclick: newCompany }, icon("plus"), "Nova Empresa") : null),
+    h("div", { class: "grid kpis" },
+      kpi("building", "blue", "Empresas", num(companies.length)),
+      kpi("check", "green", "Ativas", num(active)),
+      kpi("x", "red", "Inativas", num(companies.length - active))),
+    card(heading("Empresas"), companies.length ? companies.map((c) => h("div", { class: "company" },
+      h("div", { class: "avatar" }, initials(c.trade_name || c.legal_name)),
+      h("div", { class: "grow" }, h("div", { class: "title" }, c.trade_name || c.legal_name),
+        h("div", { class: "small muted" }, `${c.legal_name} · CNPJ ${cnpjFmt(c.cnpj)}${memberships.length > 1 ? " · " + tenantName(c.tenant_id) : ""}`)),
+      chip(c.is_active ? "active" : "inactive"),
+      c.id === state.companyId ? h("span", { class: "chip tone-blue" }, "Selecionada")
+        : c.is_active ? h("button", { class: "small", onclick: select(c) }, "Selecionar") : null,
+      c.is_active && adminTenants.some((m) => m.tenant_id === c.tenant_id) ? h("button", { class: "small danger", onclick: async () => {
+        if (!confirm(`Desativar ${c.legal_name}? Os dados são mantidos.`)) return;
+        try { await api(`/companies/${c.id}/deactivate`, { method: "PATCH", company: false }); await reloadMe(); render(); }
+        catch (e) { toast(e.message, true); }
+      } }, "Desativar") : null))
+      : h("div", { class: "empty" }, "Nenhuma empresa cadastrada.")));
+}
+
+// ------------------------------------------------------------------ configurações
+
+const SETTINGS_TABS = [["integracoes", "Integrações"], ["usuarios", "Usuários"], ["seguranca", "Segurança"], ["plano", "Plano"]];
+
+async function pageSettings(params) {
+  const tab = SETTINGS_TABS.some(([k]) => k === params.get("aba")) ? params.get("aba") : "integracoes";
+  const body = tab === "integracoes" ? (state.companyId ? await settingsIntegrations() : h("div", { class: "empty" }, "Selecione uma empresa."))
+    : tab === "usuarios" ? await settingsTeam() : tab === "seguranca" ? await settingsSecurity() : await settingsBilling();
+  return h("div", {}, pageHead("Configurações", "Integrações, usuários, segurança e plano."),
+    tabs(SETTINGS_TABS, tab, (k) => "#/configuracoes?aba=" + k), body);
+}
+
+const PROVIDER_ICON = { open_finance: "swap", receita_federal_cbs: "landmark", nfe: "receipt", nfse_nacional: "receipt", erp_generic: "building" };
+
+async function settingsIntegrations() {
+  const [providers, integrations, accounts] = await Promise.all([
+    api("/integrations/providers"), api("/integrations"), safe(api("/bank-accounts/"), [])]);
+  const action = (i, path, label) => h("button", { class: "small", onclick: async () => {
     try { const r = await api(`/integrations/${i.id}/${path}`, { method: "POST" });
       toast(path === "sync" ? `Sincronizado: ${r.created} novo(s), ${r.updated} atualizado(s), ${r.skipped} ignorado(s).` : r.message || "OK"); render(); }
     catch (e) { toast(e.message, true); }
   } }, label);
-  return h("div", {},
-    h("form", { class: "card", onsubmit: submitter(async (data, form) => {
+
+  const connect = (provider) => () => modal(`Conectar: ${provider.name}`, h("div", { class: "stack" },
+    field("Nome", h("input", { name: "name", required: true, value: provider.name })),
+    provider.provider === "open_finance" ? field("Conta bancária", h("select", { name: "bank_account_id" }, h("option", { value: "" }, "—"),
+      accounts.map((a) => h("option", { value: a.id }, `${a.nickname || a.bank_name} · ${a.account_number}`)))) : null,
+    provider.credentials.map((c) => field(c.label + (c.required ? "" : " (opcional)"),
+      h("input", { "data-credential": c.name, type: c.secret ? "password" : "text", required: c.required && !provider.supports_sandbox, autocomplete: "off" }))),
+    provider.supports_sandbox ? h("label", { class: "check" }, h("input", { type: "checkbox", name: "sandbox" }), "Modo demonstração (dados fictícios)") : null,
+    field("URL base (se exigida)", h("input", { name: "base_url", placeholder: "https://..." })),
+    h("p", { class: "small muted" }, "As credenciais são armazenadas cifradas e nunca são exibidas novamente.")), {
+    submitLabel: "Conectar",
+    onSubmit: async (data, form) => {
       const credentials = {};
       form.querySelectorAll("[data-credential]").forEach((el) => { if (el.value) credentials[el.dataset.credential] = el.value; });
       const config = {};
       if (data.sandbox) config.sandbox = true;
       if (data.base_url) config.base_url = data.base_url;
-      await api("/integrations", { method: "POST", body: { provider: data.provider, name: data.name, credentials, config,
+      await api("/integrations", { method: "POST", body: { provider: provider.provider, name: data.name, credentials, config,
         bank_account_id: data.bank_account_id || null } });
-      toast("Integração cadastrada. Credenciais armazenadas cifradas."); render();
-    }) },
-      h("div", { class: "row" }, field("Provedor", providerSelect), field("Nome", h("input", { name: "name", required: true })),
-        field("Conta bancária (Open Finance)", h("select", { name: "bank_account_id" }, h("option", { value: "" }, "—"),
-          accounts.map((a) => h("option", { value: a.id }, `${a.bank_name} ${a.account_number}`))))),
-      credentialBox, h("button", { class: "primary", type: "submit" }, "Cadastrar")),
-    table([
-      { label: "Nome", key: "name" },
-      { label: "Provedor", key: "provider" },
-      { label: "Situação", render: (i) => badge(i.status) },
-      { label: "Última sincronização", render: (i) => i.last_sync_at ? `${dateBR(i.last_sync_at)} (${i.last_sync_status})` : "—" },
-      { label: "Erro", render: (i) => i.last_error || "" },
-      { label: "", render: (i) => i.status === "inactive" ? null : h("span", {}, action(i, "test", "Testar"), action(i, "sync", "Sincronizar"),
-        h("button", { class: "danger", onclick: async () => { if (confirm("Desativar e apagar as credenciais?")) { await api(`/integrations/${i.id}/deactivate`, { method: "POST" }); render(); } } }, "Desativar")) },
-    ], integrations));
-}
+      toast("Integração cadastrada."); render();
+    } });
 
-// ------------------------------------------------------------------ assistente
-
-async function pageAgent() {
-  const capabilities = await api("/ai-agent/capabilities");
-  const chat = h("div", { class: "chat" });
-  if (state.conversationId) {
-    const history = await api(`/ai-agent/conversations/${state.conversationId}`).catch(() => []);
-    history.forEach((m) => chat.append(h("div", { class: "msg " + m.role }, m.content)));
-  }
-  const input = h("input", { name: "question", required: true, style: "flex:1", placeholder: "Ex.: Quais contas vencem nos próximos 7 dias?" });
-  return h("div", { class: "card" },
-    h("p", { class: "muted small" }, `Motor: ${capabilities.engine === "llm" ? "IA" : "regras"}. As respostas usam somente os dados do sistema.`),
-    chat,
-    h("form", { class: "row", onsubmit: submitter(async (data) => {
-      chat.append(h("div", { class: "msg user" }, data.question));
-      input.value = "";
-      const answer = await api("/ai-agent/ask", { method: "POST", body: { question: data.question, conversation_id: state.conversationId } });
-      state.conversationId = answer.conversation_id;
-      chat.append(h("div", { class: "msg assistant" }, answer.answer));
-      chat.scrollTop = chat.scrollHeight;
-    }) }, input, h("button", { class: "primary", type: "submit" }, "Perguntar"),
-      h("button", { type: "button", onclick: () => { state.conversationId = null; render(); } }, "Nova conversa")),
-    h("p", { class: "small muted" }, capabilities.help));
-}
-
-// ------------------------------------------------------------------ relatórios
-
-async function pageReports() {
-  const reports = await api("/reports");
-  const labels = { reconciliation: "Conciliação bancária", divergences: "Divergências", payments: "Pagamentos",
-    receipts: "Recebimentos", fiscal_documents: "Documentos fiscais", tax: "Tributário (CBS)", monthly: "Mensal da empresa" };
-  const today = new Date();
-  const start = h("input", { type: "date", value: new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10) });
-  const end = h("input", { type: "date", value: today.toISOString().slice(0, 10) });
-  const query = (format) => `?period_start=${start.value}&period_end=${end.value}&format=${format}`;
   return h("div", {},
-    h("div", { class: "card row" }, field("De", start), field("Até", end)),
-    table([
-      { label: "Relatório", render: (r) => labels[r.key] || r.key },
-      { label: "", render: (r) => h("span", {},
-        h("button", { onclick: () => download(`/reports/${r.key}${query("pdf")}`, `${r.key}.pdf`).catch((e) => toast(e.message, true)) }, "PDF"),
-        h("button", { onclick: () => download(`/reports/${r.key}${query("xlsx")}`, `${r.key}.xlsx`).catch((e) => toast(e.message, true)) }, "Excel")) },
-    ], reports));
+    h("div", { class: "grid kpis" }, providers.map((p) => {
+      const existing = integrations.filter((i) => i.provider === p.provider && i.status !== "inactive");
+      return h("div", { class: "card" }, h("div", { class: "kpi" },
+        h("div", { class: "ico tone-blue" }, icon(PROVIDER_ICON[p.provider] || "plug", 20)),
+        h("div", { class: "grow" }, h("strong", {}, p.name),
+          h("div", { class: "small", style: "margin:6px 0 10px" }, existing.length ? chip("active", `${existing.length} conectada(s)`) : chip("pending", "Não conectado")),
+          h("button", { class: "small" + (existing.length ? "" : " primary"), onclick: connect(p) }, icon("plus"), existing.length ? "Adicionar" : "Conectar"))));
+    })),
+    card(heading("Integrações cadastradas"), table([
+      { label: "Nome", render: (i) => h("div", {}, h("strong", {}, i.name), h("div", { class: "small muted" },
+        (providers.find((p) => p.provider === i.provider) || {}).name || i.provider)) },
+      { label: "Situação", render: (i) => chip(i.status) },
+      { label: "Última sincronização", render: (i) => i.last_sync_at ? h("div", {}, dateTimeBR(i.last_sync_at), " ", chip(i.last_sync_status)) : "—" },
+      { label: "Erro", render: (i) => h("span", { class: "small down" }, i.last_error || "") },
+      { label: "", render: (i) => i.status === "inactive" ? null : h("div", { class: "actions" }, action(i, "test", "Testar"), action(i, "sync", "Sincronizar"),
+        h("button", { class: "small danger", onclick: async () => {
+          if (confirm("Desativar e apagar as credenciais?")) { await api(`/integrations/${i.id}/deactivate`, { method: "POST" }); render(); }
+        } }, "Desativar")) },
+    ], integrations, "Nenhuma integração cadastrada.")));
 }
 
-// ------------------------------------------------------------------ equipe
-
-async function pageTeam() {
+async function settingsTeam() {
   const tenant = state.tenantId;
-  const membership = currentMembership();
-  if (!membership || !["owner", "admin"].includes(membership.role)) return h("p", { class: "muted" }, "Somente owner e admin gerenciam a equipe.");
+  if (!isAdmin()) return card(null, h("div", { class: "empty" }, "Somente proprietários e administradores gerenciam os usuários."));
   const [members, invitations] = await Promise.all([api(`/tenants/${tenant}/members`, { company: false }),
     api(`/tenants/${tenant}/invitations`, { company: false })]);
   const roles = ["accountant", "user", "admin", "owner"];
-  return h("div", {},
-    h("form", { class: "card row", onsubmit: submitter(async (data) => {
+  const invite = () => modal("Convidar usuário", h("div", { class: "form-grid" },
+    field("E-mail", h("input", { name: "email", type: "email", required: true })),
+    field("Perfil", h("select", { name: "role" }, roles.map((r) => h("option", { value: r }, ROLE_LABEL[r]))))), {
+    submitLabel: "Enviar convite",
+    onSubmit: async (data) => {
       const invitation = await api(`/tenants/${tenant}/invitations`, { method: "POST", body: data, company: false });
-      toast(invitation.accept_url ? "Convite criado. E-mail não configurado: copie o link na lista." : "Convite enviado por e-mail.");
+      toast(invitation.accept_url ? "Convite criado. E-mail não configurado: copie o link." : "Convite enviado por e-mail.");
       if (invitation.accept_url) prompt("Link do convite", invitation.accept_url);
       render();
-    }) },
-      field("E-mail", h("input", { name: "email", type: "email", required: true })),
-      field("Perfil", h("select", { name: "role" }, roles.map((r) => h("option", { value: r }, r)))),
-      h("button", { class: "primary", type: "submit" }, "Convidar")),
-    h("h2", {}, "Membros"),
-    table([
-      { label: "Nome", key: "full_name" }, { label: "E-mail", key: "email" },
-      { label: "Perfil", render: (m) => h("select", { onchange: async (e) => {
+    } });
+  return h("div", {},
+    card(heading("Usuários", h("button", { class: "primary small", onclick: invite }, icon("plus"), "Convidar")), table([
+      { label: "Usuário", render: (m) => h("div", { class: "user" }, h("div", { class: "avatar" }, initials(m.full_name)),
+        h("div", {}, h("div", { class: "name" }, m.full_name), h("div", { class: "role" }, m.email))) },
+      { label: "Perfil", render: (m) => h("select", { "aria-label": "Perfil", onchange: async (e) => {
         try { await api(`/tenants/${tenant}/members/${m.membership_id}`, { method: "PATCH", body: { role: e.target.value }, company: false }); toast("Perfil alterado."); }
         catch (error) { toast(error.message, true); render(); }
-      } }, roles.map((r) => h("option", { value: r, selected: r === m.role }, r))) },
-      { label: "", render: (m) => h("button", { class: "danger", onclick: async () => {
+      } }, roles.map((r) => h("option", { value: r, selected: r === m.role }, ROLE_LABEL[r]))) },
+      { label: "Situação", render: () => chip("active", "Ativo") },
+      { label: "", render: (m) => h("button", { class: "small danger", onclick: async () => {
         if (!confirm(`Remover ${m.full_name}?`)) return;
         try { await api(`/tenants/${tenant}/members/${m.membership_id}`, { method: "DELETE", company: false }); render(); }
         catch (e) { toast(e.message, true); }
       } }, "Remover") },
-    ], members),
-    h("h2", {}, "Convites pendentes"),
-    table([
-      { label: "E-mail", key: "email" }, { label: "Perfil", key: "role" },
+    ], members)),
+    card(heading("Convites pendentes"), table([
+      { label: "E-mail", key: "email" }, { label: "Perfil", render: (i) => ROLE_LABEL[i.role] || i.role },
       { label: "Expira em", render: (i) => dateBR(i.expires_at) },
-      { label: "", render: (i) => h("button", { onclick: async () => { await api(`/tenants/${tenant}/invitations/${i.id}/revoke`, { method: "POST", company: false }); render(); } }, "Revogar") },
-    ], invitations));
+      { label: "", render: (i) => h("button", { class: "small", onclick: async () => {
+        await api(`/tenants/${tenant}/invitations/${i.id}/revoke`, { method: "POST", company: false }); render();
+      } }, "Revogar") },
+    ], invitations, "Nenhum convite pendente.")));
 }
 
-// ------------------------------------------------------------------ assinatura
+async function settingsSecurity() {
+  const sessions = await api("/auth/sessions", { company: false });
+  return h("div", { class: "grid cols-2e" },
+    card(heading("Alterar senha"), h("form", { class: "stack", onsubmit: onForm(async (data, form) => {
+      setTokens(await api("/auth/change-password", { method: "POST", body: data, company: false }));
+      form.reset(); toast("Senha alterada. As outras sessões foram encerradas."); render();
+    }) },
+      field("Senha atual", h("input", { name: "current_password", type: "password", required: true, autocomplete: "current-password" })),
+      field("Nova senha (mín. 8)", h("input", { name: "new_password", type: "password", minlength: 8, required: true, autocomplete: "new-password" })),
+      h("button", { class: "primary", type: "submit" }, icon("lock"), "Alterar senha"))),
+    card(heading("Sessões ativas", h("button", { class: "small danger", onclick: async () => {
+      if (!confirm("Encerrar todas as sessões, inclusive esta?")) return;
+      await api("/auth/logout-all", { method: "POST", company: false }); logoutLocal(); location.hash = "#/login";
+    } }, "Encerrar todas")), sessions.length ? sessions.map((x) => h("div", { class: "list-item" },
+      h("div", { class: "file-ico tone-blue" }, icon("lock")),
+      h("div", { class: "grow" }, h("div", { class: "title" }, x.user_agent || "Navegador desconhecido"),
+        h("div", { class: "small muted" }, `${x.ip_address || "IP desconhecido"} · desde ${dateTimeBR(x.created_at)} · expira ${dateTimeBR(x.expires_at)}`)),
+      h("button", { class: "small", onclick: async () => {
+        try { await api(`/auth/sessions/${x.id}`, { method: "DELETE", company: false }); render(); } catch (e) { toast(e.message, true); }
+      } }, "Encerrar"))) : h("div", { class: "empty" }, "Nenhuma sessão.")));
+}
 
-async function pageBilling() {
+async function settingsBilling() {
   const tenant = state.tenantId;
   const [plans, current] = await Promise.all([api("/billing/plans", { company: false }),
-    api(`/billing/tenants/${tenant}/subscription`, { company: false }).catch(() => null)]);
+    safe(api(`/billing/tenants/${tenant}/subscription`, { company: false }), null)]);
   const isOwner = (currentMembership() || {}).role === "owner";
   const sub = current && current.subscription;
+  const usage = current ? Object.values(current.usage) : [];
   return h("div", {},
-    current ? h("div", { class: "card" },
-      h("h2", {}, `Plano atual: ${current.plan ? current.plan.name : "—"}`),
-      sub ? h("p", {}, badge(sub.status), sub.trial_ends_at ? ` Teste até ${dateBR(sub.trial_ends_at)}.` : "",
-        sub.cancel_at_period_end ? " Cancelamento agendado para o fim do período." : "") : null,
-      current.blocked ? h("p", { class: "badge bad" }, "Assinatura bloqueada: novas operações estão suspensas.") : null,
-      table([{ label: "Recurso", render: (r) => r[1].label }, { label: "Uso", num: true, render: (r) => r[1].used },
-        { label: "Limite", num: true, render: (r) => r[1].limit ?? "ilimitado" }], Object.entries(current.usage)),
-      isOwner && sub ? h("div", { class: "row" }, h("button", { onclick: async () => {
-        await api(`/billing/tenants/${tenant}/subscription/${sub.cancel_at_period_end ? "resume" : "cancel"}`, { method: "POST", company: false }); render();
-      } }, sub.cancel_at_period_end ? "Manter assinatura" : "Cancelar ao fim do período")) : null)
-      : h("p", { class: "muted" }, "Somente owner e admin veem a assinatura."),
-    h("h2", {}, "Planos"),
-    h("div", { class: "grid" }, plans.map((p) => h("div", { class: "card" },
-      h("strong", {}, p.name), h("div", { class: "stat" }, h("div", { class: "value" }, p.price_cents ? brl(p.price_cents / 100) + "/mês" : "Sob consulta")),
-      h("ul", { class: "small" }, Object.entries(p.limits).map(([k, v]) => h("li", {}, `${k}: ${v ?? "ilimitado"}`))),
-      isOwner && current && current.plan && current.plan.code !== p.code ? h("button", { onclick: async () => {
-        try { await api(`/billing/tenants/${tenant}/subscription/change-plan`, { method: "POST", body: { plan_code: p.code }, company: false }); toast("Plano alterado."); render(); }
-        catch (e) { toast(e.message, true); }
-      } }, "Mudar para este plano") : null))));
+    current ? h("div", { class: "grid cols-2e" },
+      card(heading(`Plano atual: ${current.plan ? current.plan.name : "—"}`, sub ? chip(sub.status) : null),
+        sub && sub.trial_ends_at ? h("p", { class: "muted" }, `Período de teste até ${dateBR(sub.trial_ends_at)}.`) : null,
+        sub && sub.cancel_at_period_end ? h("p", { class: "muted" }, "Cancelamento agendado para o fim do período.") : null,
+        current.blocked ? h("div", { class: "alert-row" }, icon("alert"), "Assinatura bloqueada: novas operações estão suspensas.") : null,
+        isOwner && sub ? h("button", { onclick: async () => {
+          await api(`/billing/tenants/${tenant}/subscription/${sub.cancel_at_period_end ? "resume" : "cancel"}`, { method: "POST", company: false });
+          state.plan = undefined; render();
+        } }, sub.cancel_at_period_end ? "Manter assinatura" : "Cancelar ao fim do período") : null),
+      card(heading("Uso do plano"), usage.map((u) => {
+        const pct = u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : 0;
+        const bar = h("div", { class: "bar-fill" }); bar.style.width = pct + "%";
+        if (pct >= 90) bar.classList.add("danger");
+        return h("div", { class: "usage" }, h("div", { class: "usage-head" }, h("span", {}, u.label),
+          h("span", { class: "muted" }, `${num(u.used)} / ${u.limit ?? "ilimitado"}`)), h("div", { class: "bar" }, bar));
+      })))
+      : card(null, h("div", { class: "empty" }, "Somente proprietários e administradores veem a assinatura.")),
+    h("h2", { style: "margin-top:24px" }, "Planos"),
+    h("div", { class: "grid kpis" }, plans.map((p) => {
+      const isCurrent = current && current.plan && current.plan.code === p.code;
+      return h("div", { class: "card plan" + (isCurrent ? " current" : "") },
+        h("div", { class: "card-head" }, h("h2", {}, p.name), isCurrent ? h("span", { class: "chip tone-blue" }, "Atual") : null),
+        h("div", { class: "kpi" }, h("div", { class: "value" }, p.price_cents ? brl(p.price_cents / 100) : "Sob consulta"),
+          p.price_cents ? h("span", { class: "muted" }, "/mês") : null),
+        h("div", { class: "legend", style: "margin:14px 0" }, Object.entries(p.limits).map(([k, v]) =>
+          h("div", {}, icon("check"), h("span", { class: "small" }, LIMIT_LABEL[k] || k), h("b", {}, v ?? "ilimitado")))),
+        isOwner && current && current.plan && !isCurrent ? h("button", { class: "primary", onclick: async () => {
+          try { await api(`/billing/tenants/${tenant}/subscription/change-plan`, { method: "POST", body: { plan_code: p.code }, company: false });
+            toast("Plano alterado."); state.plan = undefined; render(); }
+          catch (e) { toast(e.message, true); }
+        } }, "Mudar para este plano") : null);
+    })));
 }
+
+const LIMIT_LABEL = { companies: "Empresas", users: "Usuários", documents_per_month: "Documentos por mês",
+  ai_requests_per_month: "Consultas de IA por mês", integrations: "Integrações" };

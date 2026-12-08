@@ -102,8 +102,14 @@ def list_transactions(
     if ids:
         locked = set(db.scalars(_locked(access.company_id).where(ReconciliationMatchItem.transaction_id.in_(ids))))
 
+    sources = {}
+    doc_ids = {t.document_id for t in transactions}
+    if doc_ids:
+        sources = dict(db.execute(select(Document.id, Document.source).where(Document.id.in_(doc_ids))).all())
+
     return [
-        {**TransactionOut.model_validate(t).model_dump(), "reconciled": t.id in locked}
+        {**TransactionOut.model_validate(t).model_dump(), "reconciled": t.id in locked,
+         "source": getattr(sources.get(t.document_id), "value", sources.get(t.document_id))}
         for t in transactions
     ]
 

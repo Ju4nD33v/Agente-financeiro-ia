@@ -111,6 +111,7 @@ def test_filters_summary_and_reconciled_flag(client, factory):
 
     found = client.get("/transactions/", headers=headers, params={"q": "venda", "source": "bank"}).json()
     assert len(found) == 1 and found[0]["reconciled"] is True
+    assert found[0]["source"] == "bank"
 
     pending = client.get("/transactions/", headers=headers, params={"reconciled": "false", "source": "bank"}).json()
     assert [t["description"] for t in pending] == ["ENERGIA"]
