@@ -974,3 +974,31 @@ class FiscalFindingOut(BaseModel):
 
 class FindingDecisionIn(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
+
+
+# ---------- agente de IA (modulo 6)
+
+class AgentQuestionIn(BaseModel):
+    question: str = Field(min_length=2, max_length=2000)
+    conversation_id: UUID | None = None
+
+
+class AgentAnswerOut(BaseModel):
+    conversation_id: UUID
+    message_id: UUID
+    answer: str
+    engine: str
+    tools_used: list[dict]
+    data: dict
+
+
+class AgentMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    conversation_id: UUID
+    role: str
+    content: str
+    tools_used: list | None
+    engine: str | None
+    created_at: datetime
