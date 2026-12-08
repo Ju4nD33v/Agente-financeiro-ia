@@ -94,3 +94,29 @@ def test_pagination(client, factory):
     assert client.get(
         "/transactions/", headers=headers, params={"limit": 501}
     ).status_code == 422
+
+
+def test_filters_summary_and_reconciled_flag(client, factory):
+    from tests.integration.helpers import upload_and_process
+
+    account = factory.account()
+    headers = account.company_headers()
+    bank = upload_and_process(client, account, [("2026-11-05", "VENDA CLIENTE", "1500.00"),
+                                                ("2026-11-06", "ENERGIA", "-200.00")])
+    accounting = upload_and_process(client, account, [("2026-11-05", "VENDA CLIENTE", "1500.00")], source="accounting")
+    client.post("/reconciliations/", headers=headers, json={"bank_document_id": bank, "accounting_document_id": accounting})
+
+    outs = client.get("/transactions/", headers=headers, params={"direction": "out"}).json()
+    assert [t["description"] for t in outs] == ["ENERGIA"] and outs[0]["reconciled"] is False
+
+    found = client.get("/transactions/", headers=headers, params={"q": "venda", "source": "bank"}).json()
+    assert len(found) == 1 and found[0]["reconciled"] is True
+
+    pending = client.get("/transactions/", headers=headers, params={"reconciled": "false", "source": "bank"}).json()
+    assert [t["description"] for t in pending] == ["ENERGIA"]
+
+    summary = client.get("/transactions/summary", headers=headers).json()
+    assert summary == {"inflow": "1500.00", "outflow": "200.00", "transactions": 2, "pending": 1}
+
+    viewer = factory.member(account.tenant, role="user")
+    assert client.get("/transactions/", headers=viewer.company_headers(account.company)).status_code == 200
