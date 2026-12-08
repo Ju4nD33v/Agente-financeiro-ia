@@ -1,7 +1,9 @@
 import logging
+from pathlib import Path
 
 from fastapi import Depends, FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -14,11 +16,18 @@ from slowapi.errors import RateLimitExceeded
 
 from app.rate_limit import limiter, rate_limit_exceeded
 from app.routes import documents
+from app.routes.ai_agent import router as ai_agent_router
 from app.routes.audit import router as audit_router
 from app.routes.bank_accounts import router as bank_accounts_router
+from app.routes.billing import router as billing_router
 from app.routes.auth import router as auth_router
 from app.routes.companies import router as companies_router
+from app.routes.fiscal import router as fiscal_router
+from app.routes.financial import router as financial_router
+from app.routes.integrations import router as integrations_router
+from app.routes.tax import router as tax_router
 from app.routes.reconciliations import router as reconciliations_router
+from app.routes.reports import router as reports_router
 from app.routes.tenants import router as tenants_router
 from app.routes.transactions import router as transactions_router
 
@@ -60,6 +69,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(tenants_router)
     application.include_router(audit_router)
     application.include_router(bank_accounts_router)
+    application.include_router(fiscal_router)
+    application.include_router(financial_router)
+    application.include_router(integrations_router)
+    application.include_router(tax_router)
+    application.include_router(ai_agent_router)
+    application.include_router(reports_router)
+    application.include_router(billing_router)
+
+    # Interface web (SPA estatica). A API continua nas rotas acima.
+    web_dir = Path(__file__).parent / "web"
+    application.mount("/app", StaticFiles(directory=web_dir, html=True), name="web")
+
+    @application.get("/", include_in_schema=False)
+    def raiz():
+        return RedirectResponse("/app/")
 
     @application.get("/health", tags=["Saude"])
     def verificar_sistema():

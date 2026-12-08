@@ -1,6 +1,22 @@
-# Agente de Conciliação Bancária IA
+# Agente de Conciliação Financeira e Fiscal IA
 
-API (FastAPI + PostgreSQL) para conciliação bancária com regras determinísticas, sugestões por IA e revisão humana.
+SaaS multiempresa (FastAPI + PostgreSQL) para conciliação bancária, financeira e fiscal com regras determinísticas, IA e revisão humana. Interface web em `/app`.
+
+## Módulos
+
+| Módulo | O que faz | Onde |
+|---|---|---|
+| 1. Documentos | CSV, OFX, XLSX/XLS, XML (NF-e, NFC-e, NFS-e nacional e ABRASF), PDF (extrato, boleto, comprovante, DANFE), JPG/PNG (IA opcional) com conferência humana quando a extração é incerta | `app/services/document_processor/`, `/documents` |
+| 2. Conciliação bancária | Exata, provável, divergente, duplicidade, 1:N e N:1 manual, desfazer, transações em aberto, bloqueio de reconciliação repetida | `app/services/reconciliation_*.py`, `/reconciliations` |
+| 3. Receita Federal (CBS) | Débitos, créditos, pagamentos, recolhimento pelo adquirente, guias (DARF), sincronização incremental, log de cada chamada. **Não substitui a apuração oficial** | `app/services/integrations/receita_federal/`, `/tax` |
+| 4. Conciliação fiscal | Nota sem pagamento, pagamento sem nota, valor divergente, CBS vencida, pagamento de CBS sem saída no banco, CBS das notas × débito apurado | `app/services/fiscal/`, `/fiscal` |
+| 5. Contas a pagar e receber | Lançamentos, recorrência, parcelas a partir de NF-e/boleto, sugestão de baixa pelo extrato, inadimplência, despesas recorrentes | `app/services/financial/`, `/financial` |
+| 6. Agente de IA | Perguntas em português respondidas só com dados do sistema (LLM com ferramentas de consulta, ou motor de regras sem IA) | `app/services/agent/`, `/ai-agent` |
+| 7. Painel e relatórios | Indicadores e 7 relatórios em JSON, PDF e Excel | `app/services/reports/`, `/dashboard`, `/reports` |
+| 8. Integrações | Conectores independentes: Receita CBS, Open Finance (agregador), NF-e (provedor de XML), NFS-e nacional (ADN), ERP/contábil genérico | `app/services/integrations/`, `/integrations` |
+| 9. Gestão multiempresa | Owner, admin, accountant e user (somente leitura); acesso por empresa; convites; histórico | `app/permissions.py`, `/tenants` |
+| 10. Segurança | JWT com refresh rotativo, logout global, credenciais cifradas (Fernet), RLS no PostgreSQL, logs de IA e de APIs, rate limiting, backups, automações | ver [docs/PERMISSOES.md](docs/PERMISSOES.md) |
+| Comercialização | Planos, teste grátis, limites de uso, troca/cancelamento e webhook de pagamento assinado | `app/services/billing.py`, `/billing` |
 
 Estado do projeto, problemas conhecidos e roadmap: [docs/AUDITORIA_E_ROADMAP.md](docs/AUDITORIA_E_ROADMAP.md). Permissões, isolamento e auditoria: [docs/PERMISSOES.md](docs/PERMISSOES.md).
 
@@ -28,6 +44,38 @@ uvicorn app.main:app --reload
 > A aplicação **precisa** conectar com o usuário restrito (`DATABASE_URL`). Com o usuário dono ou um superusuário, o PostgreSQL ignora o Row-Level Security. Os testes de integração recusam rodar nessa situação.
 
 Documentação interativa da API: http://127.0.0.1:8000/docs (desligada em produção por padrão).
+
+Interface web: http://127.0.0.1:8000/app/ (crie a conta em "Criar conta").
+
+## Automações (worker)
+
+Processo separado da API, com o mesmo `DATABASE_URL`:
+
+```bash
+python -m app.worker            # laço contínuo
+```
+
+```bash
+python -m app.worker --once     # só o que estiver vencido (para cron)
+```
+
+Jobs: sincronizar integrações (6 h), reconciliar pendências fiscais (24 h), alertas de contas vencidas por e-mail (24 h), encerrar assinaturas canceladas (1 h) e limpar sessões expiradas (24 h). Cada execução fica em `job_runs`; um advisory lock evita execução duplicada com mais de um worker.
+
+## Backups
+
+```bash
+scripts/backup.sh /caminho/dos/backups
+```
+
+Gera `database.dump` (pg_dump) e `storage.tar.gz` com `SHA256SUMS`; usa o usuário dono (`MIGRATION_DATABASE_URL` ou `BACKUP_DATABASE_URL`), apaga backups com mais de `BACKUP_RETENTION_DAYS` (30) e cifra com `gpg` se `BACKUP_GPG_RECIPIENT` estiver definido. Restauração (substitui os dados):
+
+```bash
+scripts/restore.sh /caminho/dos/backups/20261208T030000Z --confirm
+```
+
+## Integração com a Receita Federal (CBS)
+
+As rotas e campos do conector seguem o modelo de serviços da Apuração Assistida da CBS (débitos, créditos, pagamentos, recolhimento pelo adquirente e guias) e **devem ser conferidos com a documentação oficial vigente** antes do uso em produção: cada integração aceita `config.endpoints`, `config.base_url` e `config.token_url` para ajustar sem mudar código. Para demonstração, `config.sandbox = true` gera dados fictícios marcados como `simulado`. Credenciais (client id/secret e certificado e-CNPJ A1) ficam cifradas e nunca voltam pela API.
 
 ## Configuração
 
@@ -83,4 +131,6 @@ Os testes de integração usam um PostgreSQL real, num banco separado:
 - Cada teste roda numa transação desfeita no final; arquivos enviados vão para um diretório temporário. O banco e o `private_storage` de desenvolvimento não são tocados.
 - Nenhum teste chama a OpenAI. Onde o fluxo de IA é testado, só a chamada HTTP é substituída.
 
-Testes marcados com `xfail` descrevem **bugs conhecidos** (código P* do roadmap). Eles usam `strict=True`: quando o bug for corrigido o teste passa a "falhar" como `XPASS`, avisando para remover a marcação.
+- Integrações externas são testadas com `httpx.MockTransport` (`app/services/integrations/registry.TEST_TRANSPORTS`); nenhuma chamada sai para a internet.
+
+Se um bug conhecido ganhar teste antes da correção, marque-o com `xfail(strict=True)`: quando for corrigido o teste passa a "falhar" como `XPASS`, avisando para remover a marcação.

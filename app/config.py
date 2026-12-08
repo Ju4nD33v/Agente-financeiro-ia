@@ -35,12 +35,49 @@ class Settings(BaseSettings):
     jwt_secret_key: SecretStr = Field(min_length=32)
     jwt_algorithm: Literal["HS256"] = "HS256"
     access_token_expire_minutes: int = Field(default=30, ge=1, le=1440)
+    refresh_token_expire_days: int = Field(default=14, ge=1, le=90)
+    password_reset_expire_minutes: int = Field(default=30, ge=5, le=1440)
+    invitation_expire_days: int = Field(default=7, ge=1, le=30)
 
     # ---- inteligencia artificial
     ai_reconciliation_enabled: bool = False
     openai_api_key: SecretStr | None = None
     openai_model: str | None = None
     ai_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    # Extracao de imagens/PDF digitalizados por modelo multimodal.
+    ai_document_extraction_enabled: bool = False
+    # Assistente conversacional com LLM (sem ele, usa o motor de regras).
+    ai_agent_enabled: bool = False
+
+    # ---- integracoes
+    # Chave Fernet para cifrar credenciais de integracoes (obrigatoria em
+    # producao). Gere com:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    credentials_encryption_key: SecretStr | None = None
+    integration_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    # API de Apuracao Assistida da CBS (Receita Federal). As rotas ficam em
+    # app/services/integrations/receita_federal/client.py e podem ser
+    # sobrescritas na configuracao de cada integracao.
+    receita_cbs_base_url: str = "https://apuracao-cbs.receitafederal.gov.br/api/v1"
+    receita_cbs_token_url: str = "https://apuracao-cbs.receitafederal.gov.br/oauth/token"
+    # Open Finance via agregador (API compativel com Pluggy).
+    open_finance_base_url: str = "https://api.pluggy.ai"
+
+    # ---- e-mail (convites e recuperacao de senha)
+    app_base_url: str = "http://localhost:8000"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str = "nao-responda@localhost"
+    smtp_starttls: bool = True
+
+    # ---- assinaturas
+    # Segredo HMAC dos webhooks do gateway de pagamento.
+    billing_webhook_secret: SecretStr | None = None
+    # Desliga a checagem de limites dos planos (ex.: instalacao propria).
+    billing_enforce_limits: bool = True
+    trial_days: int = Field(default=14, ge=0, le=90)
 
     # ---- documentos
     storage_dir: str = "private_storage"
@@ -77,12 +114,24 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_settings(self):
 
-        if self.ai_reconciliation_enabled and not (
-            self.openai_api_key and self.openai_model
-        ):
-            raise ValueError(
-                "AI_RECONCILIATION_ENABLED=true exige OPENAI_API_KEY e OPENAI_MODEL."
-            )
+        for flag in ("ai_reconciliation_enabled", "ai_document_extraction_enabled", "ai_agent_enabled"):
+            if getattr(self, flag) and not (self.openai_api_key and self.openai_model):
+                raise ValueError(
+                    f"{flag.upper()}=true exige OPENAI_API_KEY e OPENAI_MODEL."
+                )
+
+        if self.credentials_encryption_key is not None:
+            from cryptography.fernet import Fernet
+
+            try:
+                Fernet(self.credentials_encryption_key.get_secret_value().encode())
+            except Exception:
+                raise ValueError(
+                    "CREDENTIALS_ENCRYPTION_KEY invalida: use uma chave Fernet (32 bytes em base64)."
+                )
+
+        if self.is_production and self.credentials_encryption_key is None:
+            raise ValueError("Em producao, defina CREDENTIALS_ENCRYPTION_KEY.")
 
         if "*" in self.cors_origins:
             raise ValueError(

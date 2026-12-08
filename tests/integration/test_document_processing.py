@@ -104,7 +104,7 @@ def test_success_fills_period_and_history(client, factory):
         f"/documents/{document_id}/processing-runs", headers=account.company_headers()
     ).json()
     assert run["status"] == "succeeded"
-    assert run["parser"] == "csv_v1"
+    assert run["parser"] == "csv_v2"
     assert run["transactions_imported"] == 2
     assert run["triggered_by"] == str(account.user.id)
 
@@ -126,7 +126,7 @@ def test_transactions_outside_declared_period_fail(client, factory):
 
 def test_failure_is_recorded_and_document_can_be_retried(client, factory):
     account = factory.account()
-    bad = upload(client, account, csv_bytes([("03/11/2026", "x", "1.00")])).json()["id"]
+    bad = upload(client, account, csv_bytes([("33/11/2026", "x", "1.00")])).json()["id"]
 
     failed = process(client, account, bad)
     detail = client.get(f"/documents/{bad}", headers=account.company_headers()).json()

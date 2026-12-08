@@ -24,6 +24,17 @@ RLS_TABLES = [
     "reconciliation_match_items",
     "bank_accounts",
     "document_processing_runs",
+    "fiscal_documents",
+    "ai_usage_logs",
+    "counterparties",
+    "financial_entries",
+    "financial_settlements",
+    "integrations",
+    "integration_logs",
+    "tax_records",
+    "fiscal_reconciliation_runs",
+    "fiscal_findings",
+    "agent_messages",
 ]
 
 # Tabelas que o cenario two_tenants preenche.
@@ -40,7 +51,11 @@ POPULATED_BY_SCENARIO = [
 # Tabelas com tenant_id que, de proposito, nao usam RLS.
 # audit_logs: eventos sem organizacao (login) e leitura so pela rota
 # de auditoria, que exige owner/admin da organizacao.
-RLS_EXCEPTIONS = {"audit_logs", "companies", "memberships"}
+# Tabelas da organizacao (nao de dados de empresas): acesso controlado
+# pelas rotas, como memberships.
+RLS_EXCEPTIONS = {
+    "audit_logs", "companies", "memberships", "invitations", "subscriptions",
+}
 
 
 def count(db, table):

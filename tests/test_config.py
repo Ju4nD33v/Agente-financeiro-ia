@@ -61,3 +61,19 @@ def test_docs_hidden_in_production_by_default():
 def test_token_expiration_limits():
     with pytest.raises(ValidationError):
         make(access_token_expire_minutes=0)
+
+
+def test_production_requires_credentials_key():
+    with pytest.raises(ValidationError, match="CREDENTIALS_ENCRYPTION_KEY"):
+        make(environment="production", credentials_encryption_key=None)
+
+
+def test_invalid_credentials_key_is_rejected():
+    with pytest.raises(ValidationError, match="Fernet"):
+        make(credentials_encryption_key="curta")
+
+
+def test_every_ai_feature_requires_key_and_model():
+    for flag in ("ai_document_extraction_enabled", "ai_agent_enabled"):
+        with pytest.raises(ValidationError, match="OPENAI_API_KEY"):
+            make(**{flag: True})

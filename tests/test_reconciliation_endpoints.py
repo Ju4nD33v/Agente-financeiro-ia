@@ -10,7 +10,7 @@ from app.main import app
 from app.database import get_db
 from app.security import get_current_user
 from app.models import MatchStatus
-from app.permissions import company_member
+from app.permissions import company_member, company_viewer
 
 
 class TestReconciliationEndpoints(unittest.TestCase):
@@ -31,7 +31,7 @@ class TestReconciliationEndpoints(unittest.TestCase):
             yield self.db
 
         app.dependency_overrides[get_db] = override_db
-        app.dependency_overrides[company_member] = (
+        app.dependency_overrides[company_member] = app.dependency_overrides[company_viewer] = (
             lambda: SimpleNamespace(
                 company_id=self.company_id,
                 company=SimpleNamespace(
@@ -161,6 +161,7 @@ class TestReconciliationEndpoints(unittest.TestCase):
 
     def test_user_without_company_membership_is_denied(self):
         app.dependency_overrides.pop(company_member)
+        app.dependency_overrides.pop(company_viewer)
 
         app.dependency_overrides[get_current_user] = (
             lambda: self.user

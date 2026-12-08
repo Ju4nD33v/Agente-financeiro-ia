@@ -10,6 +10,7 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.services.billing import check_quota
 from app.audit import changes, record_event
 from app.database import get_db
 
@@ -55,6 +56,8 @@ def create_company(
         db,
         min_role=Role.admin
     )
+
+    check_quota(db, data.tenant_id, "companies")
 
     company = Company(
         tenant_id=data.tenant_id,

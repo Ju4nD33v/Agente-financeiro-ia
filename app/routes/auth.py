@@ -1,11 +1,16 @@
 
+import uuid
+from datetime import datetime, timedelta, timezone
+
 from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
     Request,
+    Response,
     status
 )
+from fastapi.security import HTTPAuthorizationCredentials
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,11 +19,16 @@ from sqlalchemy.orm import Session
 from app.audit import record_event
 from app.database import get_db
 
+from app.config import get_settings
 from app.models import (
     Tenant,
     User,
     Membership,
-    Company
+    MembershipCompany,
+    Company,
+    Invitation,
+    PasswordResetToken,
+    RefreshToken,
 )
 
 from app.permissions import accessible_companies
@@ -29,16 +39,26 @@ from app.schemas import (
     RegistrationOut,
     LoginIn,
     MeOut,
-    TokenOut
+    TokenOut,
+    ChangePasswordIn,
+    InvitationAcceptIn,
+    PasswordResetConfirmIn,
+    PasswordResetRequestIn,
+    RefreshIn,
+    SessionOut,
 )
 
 from app.security import (
     hash_password,
     verify_password,
-    create_access_token,
     get_current_user,
-    ACCESS_TOKEN_EXPIRE_MINUTES
+    bearer_scheme,
+    hash_token,
+    new_opaque_token,
 )
+from app.services import mailer, sessions
+from app.services.billing import start_trial
+from app.services.sessions import issue_tokens
 
 
 router = APIRouter(
@@ -97,6 +117,9 @@ def register_tenant(
         )
 
         db.add(membership)
+
+        # Toda organizacao nova comeca no periodo de teste.
+        start_trial(db, tenant.id)
 
         company = None
 
@@ -221,6 +244,8 @@ def login(
             detail="Esta conta esta desativada."
         )
 
+    tokens, _ = issue_tokens(db, user, request)
+
     record_event(
         db,
         action="auth.login_succeeded",
@@ -228,13 +253,7 @@ def login(
     )
     db.commit()
 
-    access_token = create_access_token(user.id)
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60
-    }
+    return tokens
 
 
 
@@ -288,3 +307,192 @@ def read_current_user(
             for membership, tenant in rows
         ]
     }
+
+
+# ---------------------------------------------------------------- sessoes
+
+@router.post("/refresh", response_model=TokenOut)
+@limiter.limit(login_limit)
+def refresh_session(request: Request, data: RefreshIn, db: Session = Depends(get_db)):
+    """Troca o refresh token por um novo par (o anterior deixa de valer)."""
+    tokens = sessions.rotate(db, data.refresh_token, request)
+    db.commit()
+    return tokens
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(data: RefreshIn, db: Session = Depends(get_db)):
+    token = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(data.refresh_token)))
+    if token is not None and token.revoked_at is None:
+        token.revoked_at = datetime.now(timezone.utc)
+        record_event(db, action="auth.logout", actor_user_id=token.user_id,
+                     entity_type="refresh_token", entity_id=token.id)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+def logout_all(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Encerra todas as sessoes, inclusive tokens de acesso ja emitidos."""
+    revoked = sessions.revoke_all(db, current_user)
+    record_event(db, action="auth.logout_all", actor_user_id=current_user.id, details={"sessions": revoked})
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/sessions", response_model=list[SessionOut])
+def list_sessions(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return db.scalars(
+        select(RefreshToken).where(
+            RefreshToken.user_id == current_user.id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > datetime.now(timezone.utc),
+        ).order_by(RefreshToken.created_at.desc())
+    ).all()
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_session(
+    session_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    token = db.scalar(select(RefreshToken).where(
+        RefreshToken.id == session_id, RefreshToken.user_id == current_user.id,
+    ))
+    if token is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    if token.revoked_at is None:
+        token.revoked_at = datetime.now(timezone.utc)
+        record_event(db, action="auth.session_revoked", actor_user_id=current_user.id,
+                     entity_type="refresh_token", entity_id=token.id)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------- senha
+
+@router.post("/change-password", response_model=TokenOut)
+def change_password(
+    request: Request,
+    data: ChangePasswordIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Senha atual incorreta.")
+    if data.current_password == data.new_password:
+        raise HTTPException(status_code=422, detail="A nova senha deve ser diferente da atual.")
+
+    current_user.hashed_password = hash_password(data.new_password)
+    sessions.revoke_all(db, current_user)
+    tokens, _ = issue_tokens(db, current_user, request)
+    record_event(db, action="auth.password_changed", actor_user_id=current_user.id)
+    db.commit()
+    return tokens
+
+
+@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit(login_limit)
+def request_password_reset(request: Request, data: PasswordResetRequestIn, db: Session = Depends(get_db)):
+    """Sempre responde igual, exista ou nao a conta (nao revela e-mails)."""
+    settings = get_settings()
+    user = db.scalar(select(User).where(User.email == str(data.email).lower()))
+    if user is not None and user.is_active:
+        raw = new_opaque_token()
+        db.add(PasswordResetToken(
+            user_id=user.id, token_hash=hash_token(raw),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.password_reset_expire_minutes),
+        ))
+        record_event(db, action="auth.password_reset_requested", actor_user_id=user.id)
+        db.commit()
+        mailer.send_email(
+            user.email, "Redefinição de senha",
+            f"Olá, {user.full_name}.\n\nPara redefinir sua senha, acesse:\n"
+            f"{settings.app_base_url}/app/#/redefinir-senha?token={raw}\n\n"
+            f"O link vale por {settings.password_reset_expire_minutes} minutos. "
+            "Se você não pediu a redefinição, ignore este e-mail.",
+        )
+    return {"message": "Se o e-mail estiver cadastrado, enviaremos as instruções."}
+
+
+@router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(login_limit)
+def confirm_password_reset(request: Request, data: PasswordResetConfirmIn, db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    token = db.scalar(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(data.token)).with_for_update()
+    )
+    if token is None or token.used_at is not None or token.expires_at <= now:
+        raise HTTPException(status_code=400, detail="Link de redefinição inválido ou expirado.")
+    user = db.get(User, token.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=400, detail="Link de redefinição inválido ou expirado.")
+
+    token.used_at = now
+    user.hashed_password = hash_password(data.new_password)
+    sessions.revoke_all(db, user)
+    record_event(db, action="auth.password_reset_completed", actor_user_id=user.id)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------- convites
+
+@router.post("/invitations/accept", response_model=TokenOut)
+@limiter.limit(register_limit)
+def accept_invitation(
+    request: Request,
+    data: InvitationAcceptIn,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    invitation = db.scalar(
+        select(Invitation).where(Invitation.token_hash == hash_token(data.token)).with_for_update()
+    )
+    if invitation is None or invitation.accepted_at or invitation.revoked_at or invitation.expires_at <= now:
+        raise HTTPException(status_code=400, detail="Convite inválido ou expirado.")
+    tenant = db.get(Tenant, invitation.tenant_id)
+    if tenant is None or not tenant.is_active:
+        raise HTTPException(status_code=400, detail="Convite inválido ou expirado.")
+
+    user = db.scalar(select(User).where(User.email == invitation.email))
+    if user is not None:
+        # Conta existente: precisa estar autenticada como o convidado.
+        current = get_current_user(credentials, db)
+        if current.id != user.id:
+            raise HTTPException(status_code=403, detail="Entre com a conta do e-mail convidado.")
+    else:
+        if not data.full_name or not data.password:
+            raise HTTPException(status_code=422, detail="Informe nome e senha para criar a conta.")
+        user = User(full_name=data.full_name.strip(), email=invitation.email,
+                    hashed_password=hash_password(data.password))
+        db.add(user)
+        db.flush()
+
+    exists = db.scalar(select(Membership).where(
+        Membership.tenant_id == invitation.tenant_id, Membership.user_id == user.id,
+    ))
+    if exists is not None:
+        raise HTTPException(status_code=409, detail="Você já participa desta organização.")
+
+    membership = Membership(
+        tenant_id=invitation.tenant_id, user_id=user.id, role=invitation.role,
+        all_companies=invitation.all_companies,
+    )
+    db.add(membership)
+    db.flush()
+    if not invitation.all_companies:
+        valid = set(db.scalars(select(Company.id).where(
+            Company.tenant_id == invitation.tenant_id,
+            Company.id.in_([uuid.UUID(c) for c in invitation.company_ids or []]),
+        )))
+        db.add_all(MembershipCompany(membership_id=membership.id, company_id=c) for c in valid)
+
+    invitation.accepted_at = now
+    record_event(db, action="invitation.accepted", actor_user_id=user.id, tenant_id=invitation.tenant_id,
+                 entity_type="invitation", entity_id=invitation.id, details={"role": invitation.role})
+    tokens, _ = issue_tokens(db, user, request)
+    db.commit()
+    return tokens
