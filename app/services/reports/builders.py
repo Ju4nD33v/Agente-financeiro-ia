@@ -141,6 +141,14 @@ def dashboard(db: Session, company, start: date, end: date) -> dict:
         _transactions(db, company_id, start, end).where(Transaction.id.in_(locked)).subquery()
     )) or 0
 
+    divergent = db.scalar(
+        select(func.count(ReconciliationMatch.id))
+        .join(Reconciliation, Reconciliation.id == ReconciliationMatch.reconciliation_id)
+        .where(Reconciliation.company_id == company_id, Reconciliation.status == ReconciliationStatus.completed,
+               ReconciliationMatch.status == MatchStatus.divergent,
+               ReconciliationMatch.reviewed_at.is_(None))
+    ) or 0
+
     pending_review = db.scalar(
         select(func.count(ReconciliationMatch.id))
         .join(Reconciliation, Reconciliation.id == ReconciliationMatch.reconciliation_id)
@@ -209,6 +217,7 @@ def dashboard(db: Session, company, start: date, end: date) -> dict:
             "pending": bank_total - bank_reconciled,
             "reconciliation_rate": str(rate) if rate is not None else None,
             "pending_review": pending_review,
+            "divergent": divergent,
         },
         "documents": {getattr(k, "value", k): v for k, v in documents.items()},
         "fiscal_findings": {"open_by_type": by_type, "open_by_severity": by_severity,

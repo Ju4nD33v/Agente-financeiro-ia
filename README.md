@@ -1,65 +1,343 @@
-# Agente de Conciliação Financeira e Fiscal IA
+# ConciliAI — Agente de Conciliação Financeira e Fiscal com IA
 
-SaaS multiempresa (FastAPI + PostgreSQL) para conciliação bancária, financeira e fiscal com regras determinísticas, IA e revisão humana. Interface web em `/app`.
+SaaS multiempresa para **conciliação bancária, financeira e fiscal** voltado a escritórios de contabilidade e empresas. Lê extratos, relatórios contábeis e notas fiscais, concilia automaticamente com regras determinísticas e inteligência artificial, consulta a CBS na Receita Federal e deixa cada decisão registrada para revisão humana e auditoria.
 
-## Módulos
+O projeto entrega a API (FastAPI + PostgreSQL), a interface web, um worker de automações e toda a parte comercial: planos, teste grátis e limites de uso.
 
-| Módulo | O que faz | Onde |
-|---|---|---|
-| 1. Documentos | CSV, OFX, XLSX/XLS, XML (NF-e, NFC-e, NFS-e nacional e ABRASF), PDF (extrato, boleto, comprovante, DANFE), JPG/PNG (IA opcional) com conferência humana quando a extração é incerta | `app/services/document_processor/`, `/documents` |
-| 2. Conciliação bancária | Exata, provável, divergente, duplicidade, 1:N e N:1 manual, desfazer, transações em aberto, bloqueio de reconciliação repetida | `app/services/reconciliation_*.py`, `/reconciliations` |
-| 3. Receita Federal (CBS) | Débitos, créditos, pagamentos, recolhimento pelo adquirente, guias (DARF), sincronização incremental, log de cada chamada. **Não substitui a apuração oficial** | `app/services/integrations/receita_federal/`, `/tax` |
-| 4. Conciliação fiscal | Nota sem pagamento, pagamento sem nota, valor divergente, CBS vencida, pagamento de CBS sem saída no banco, CBS das notas × débito apurado | `app/services/fiscal/`, `/fiscal` |
-| 5. Contas a pagar e receber | Lançamentos, recorrência, parcelas a partir de NF-e/boleto, sugestão de baixa pelo extrato, inadimplência, despesas recorrentes | `app/services/financial/`, `/financial` |
-| 6. Agente de IA | Perguntas em português respondidas só com dados do sistema (LLM com ferramentas de consulta, ou motor de regras sem IA) | `app/services/agent/`, `/ai-agent` |
-| 7. Painel e relatórios | Indicadores e 7 relatórios em JSON, PDF e Excel | `app/services/reports/`, `/dashboard`, `/reports` |
-| 8. Integrações | Conectores independentes: Receita CBS, Open Finance (agregador), NF-e (provedor de XML), NFS-e nacional (ADN), ERP/contábil genérico | `app/services/integrations/`, `/integrations` |
-| 9. Gestão multiempresa | Owner, admin, accountant e user (somente leitura); acesso por empresa; convites; histórico | `app/permissions.py`, `/tenants` |
-| 10. Segurança | JWT com refresh rotativo, logout global, credenciais cifradas (Fernet), RLS no PostgreSQL, logs de IA e de APIs, rate limiting, backups, automações | ver [docs/PERMISSOES.md](docs/PERMISSOES.md) |
-| Comercialização | Planos, teste grátis, limites de uso, troca/cancelamento e webhook de pagamento assinado | `app/services/billing.py`, `/billing` |
+![Dashboard](docs/imagens/dashboard.webp)
 
-Estado do projeto, problemas conhecidos e roadmap: [docs/AUDITORIA_E_ROADMAP.md](docs/AUDITORIA_E_ROADMAP.md). Permissões, isolamento e auditoria: [docs/PERMISSOES.md](docs/PERMISSOES.md).
+---
 
-## Ambiente de desenvolvimento
+## Sumário
+
+- [Funcionalidades](#funcionalidades)
+- [Telas](#telas)
+- [Arquitetura](#arquitetura)
+- [Como rodar](#como-rodar)
+- [Configuração](#configuração)
+- [Automações (worker)](#automações-worker)
+- [Integrações](#integrações)
+- [Segurança e privacidade](#segurança-e-privacidade)
+- [API](#api)
+- [Testes e CI](#testes-e-ci)
+- [Implantação em produção](#implantação-em-produção)
+- [Backups](#backups)
+- [Documentação complementar](#documentação-complementar)
+
+---
+
+## Funcionalidades
+
+| Módulo | O que faz |
+|---|---|
+| **1. Documentos** | Importa CSV, OFX, XLSX/XLS, XML (NF-e, NFC-e, NFS-e nacional e ABRASF), PDF (extrato, boleto, comprovante, DANFE) e JPG/PNG (leitura por IA opcional). Detecta arquivos repetidos e manda extrações incertas para conferência humana. |
+| **2. Conciliação bancária** | Casamento exato, provável, divergente e duplicado; agrupamentos 1:N e N:1; aprovar, rejeitar e desfazer; transações em aberto; reprocessamento de pendências sem reconciliar o que já foi fechado. |
+| **3. Receita Federal (CBS)** | Débitos, créditos, pagamentos e recolhimento pelo adquirente; emissão de guias; sincronização incremental com log de cada chamada. Apoia a conferência, **não substitui a apuração oficial**. |
+| **4. Conciliação fiscal** | Nota sem pagamento, pagamento sem nota, valor divergente, CBS vencida, pagamento de CBS sem saída no banco e CBS das notas × débito apurado. |
+| **5. Contas a pagar e receber** | Lançamentos, recorrência, parcelas a partir de NF-e e boleto, baixas parciais, sugestão de baixa pelo extrato, inadimplência e despesas recorrentes. |
+| **6. Assistente de IA** | Perguntas em português respondidas só com os dados da empresa: LLM com ferramentas de consulta, ou motor de regras sem custo quando a IA está desligada. |
+| **7. Painel e relatórios** | Indicadores, fluxo de caixa, status da conciliação e 7 relatórios em JSON, PDF e Excel. |
+| **8. Integrações** | Conectores independentes: Receita Federal (CBS), Open Finance (agregador), NF-e (provedor de XML), NFS-e nacional (ADN) e ERP/contábil genérico. Credenciais cifradas. |
+| **9. Gestão multiempresa** | Organizações com várias empresas; perfis proprietário, administrador, contador e usuário (somente leitura); acesso por empresa; convites por e-mail; histórico de auditoria. |
+| **10. Segurança** | JWT com refresh rotativo, encerramento de sessões, Row-Level Security no PostgreSQL, rate limiting, logs estruturados, backups cifrados. |
+| **Comercialização** | Planos (Essencial, Profissional, Escritório Contábil e Enterprise), teste grátis, limites de uso, troca e cancelamento de plano e webhook de pagamento assinado. |
+| **Interface web** | Aplicação de página única em `/app`, sem dependências externas, responsiva (com menu no celular) e compatível com uma CSP estrita. |
+
+---
+
+## Telas
+
+A interface fica em `/app/` e é servida pela própria API.
+
+| | |
+|---|---|
+| **Login e cadastro** — teste grátis já na criação da conta ![Login](docs/imagens/login.webp) | **Dashboard** — entradas e saídas do mês, taxa de conciliação, fluxo financeiro, alertas e ações rápidas ![Dashboard](docs/imagens/dashboard.webp) |
+| **Documentos** — arrastar e soltar, processamento automático e conferência ![Documentos](docs/imagens/documentos.webp) | **Movimentações** — filtros por período, origem, tipo, situação e busca ![Movimentações](docs/imagens/movimentacoes.webp) |
+| **Conciliação** — abas Todas, Conciliadas, Pendentes e Divergências, com aprovação e rejeição ![Conciliação](docs/imagens/conciliacao.webp) | **Receita Federal** — status da conexão, débitos, créditos, pagamentos e guias de CBS ![Receita Federal](docs/imagens/receita-federal.webp) |
+| **Assistente IA** — conversa com sugestões de perguntas ![Assistente](docs/imagens/assistente.webp) | **Relatórios** — indicadores, gráfico mensal e exportação em PDF e Excel ![Relatórios](docs/imagens/relatorios.webp) |
+| **Empresas** — cadastro, seleção e desativação ![Empresas](docs/imagens/empresas.webp) | **Configurações** — integrações, usuários, segurança e plano ![Plano](docs/imagens/plano.webp) |
+
+Também há as telas de **Contas a pagar e receber** e de **Conciliação fiscal**. No celular, o menu lateral abre pelo botão no topo:
+
+<img src="docs/imagens/celular.webp" alt="Versão para celular" width="280">
+
+---
+
+## Arquitetura
+
+| Camada | Tecnologia |
+|---|---|
+| API | Python 3.13, FastAPI, Pydantic v2 |
+| Banco | PostgreSQL 16, SQLAlchemy 2, Alembic, Row-Level Security por organização |
+| Interface | HTML, CSS e JavaScript puro (sem build), gráficos em SVG |
+| IA (opcional) | API da OpenAI para conciliação assistida, leitura de imagens e assistente |
+| Documentos | openpyxl, xlrd, pypdf, Pillow e defusedxml (XML seguro); relatórios com fpdf2 e openpyxl |
+| Execução | Docker (imagem sem root), worker de automações, GitHub Actions |
+
+```
+app/
+├── main.py                 # create_app(): rotas, middlewares, CSP, interface em /app
+├── config.py               # configuração validada por variáveis de ambiente
+├── models.py / schemas.py  # modelos SQLAlchemy e contratos da API
+├── permissions.py          # perfis, acesso por empresa e contexto do RLS
+├── routes/                 # auth, companies, tenants, documents, transactions, reconciliations,
+│                           # financial, fiscal, tax, integrations, ai_agent, reports, billing, audit
+├── services/
+│   ├── document_processor/ # leitores de CSV, OFX, planilhas, XML, PDF e imagem
+│   ├── reconciliation_*.py # motor e regras da conciliação bancária
+│   ├── fiscal/             # conciliação fiscal
+│   ├── financial/          # contas a pagar e receber
+│   ├── integrations/       # conectores (Receita, Open Finance, NF-e, NFS-e, ERP)
+│   ├── agent/              # assistente (LLM com ferramentas ou motor de regras)
+│   ├── reports/            # painel e relatórios PDF/Excel
+│   └── billing.py          # planos, limites e assinatura
+├── web/                    # interface: index.html, styles.css, app.js
+└── worker.py               # automações agendadas
+migrations/                 # Alembic
+scripts/                    # usuário restrito do banco, backup e restauração
+tests/                      # testes unitários e de integração (PostgreSQL real)
+```
+
+O isolamento entre clientes acontece em duas camadas: na aplicação, cada consulta é filtrada pela empresa autorizada; no banco, políticas de **Row-Level Security** usam `app.tenant_id` da sessão. Mesmo um erro de filtro na aplicação não expõe dados de outra organização.
+
+---
+
+## Como rodar
+
+### Requisitos
+
+- Python 3.13
+- Docker (para o PostgreSQL) ou um PostgreSQL 16 instalado
+
+### Passo a passo
 
 ```bash
-cp .env.example .env          # preencha senhas e segredos
-docker compose up -d          # PostgreSQL 16 em 127.0.0.1:5432
+git clone https://github.com/Ju4nD33v/agente-financeiro-ia.git
+```
+
+```bash
+cd agente-financeiro-ia
+cp .env.example .env
+```
+
+Preencha no `.env` pelo menos `POSTGRES_PASSWORD`, as URLs do banco e `JWT_SECRET_KEY`. Para gerar o segredo:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Suba o banco, instale as dependências e aplique as migrations:
+
+```bash
+docker compose up -d
+```
+
+```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-alembic upgrade head          # usa MIGRATION_DATABASE_URL (dono das tabelas)
+alembic upgrade head
 ```
 
-Crie o usuário restrito da aplicação (uma vez por servidor de banco). A senha vem de variável de ambiente e não é exibida; depois coloque-a no `DATABASE_URL` do `.env`:
+Crie o usuário restrito da aplicação (uma vez por servidor de banco) e use a mesma senha no `DATABASE_URL` do `.env`:
 
 ```bash
 APP_DB_PASSWORD='<senha longa>' MIGRATION_DATABASE_URL='<url do dono>' python scripts/create_app_db_user.py
 ```
 
+Inicie a API:
+
 ```bash
 uvicorn app.main:app --reload
 ```
 
-> A aplicação **precisa** conectar com o usuário restrito (`DATABASE_URL`). Com o usuário dono ou um superusuário, o PostgreSQL ignora o Row-Level Security. Os testes de integração recusam rodar nessa situação.
+- Interface: http://127.0.0.1:8000/app/ (clique em **Criar conta**)
+- Documentação interativa da API: http://127.0.0.1:8000/docs (desligada em produção por padrão)
 
-Documentação interativa da API: http://127.0.0.1:8000/docs (desligada em produção por padrão).
+> A aplicação **precisa** conectar com o usuário restrito (`DATABASE_URL`). Com o usuário dono ou com um superusuário, o PostgreSQL ignora o Row-Level Security; os testes de integração se recusam a rodar nessa situação.
 
-Interface web: http://127.0.0.1:8000/app/ (crie a conta em "Criar conta").
+### Primeiro uso
+
+1. Crie a conta escolhendo **Escritório de contabilidade** ou **Empresa**. O teste grátis começa na hora.
+2. Em **Empresas**, cadastre as empresas atendidas.
+3. Em **Documentos**, envie o extrato bancário e o relatório da contabilidade.
+4. Em **Conciliação**, clique em **Executar Conciliação** e revise as abas Pendentes e Divergências.
+5. Em **Configurações › Integrações**, conecte a Receita Federal, o Open Finance e os provedores de notas. O **modo demonstração** gera dados fictícios para testar sem credenciais reais.
+
+---
+
+## Configuração
+
+Toda a configuração vem de variáveis de ambiente (ou do `.env`) e é validada na inicialização por [app/config.py](app/config.py). Um valor inválido impede a API de subir, com mensagem clara. Todas as opções estão comentadas em [.env.example](.env.example).
+
+| Variável | Para quê |
+|---|---|
+| `DATABASE_URL` | Conexão da aplicação, com o usuário restrito |
+| `MIGRATION_DATABASE_URL` | Conexão do dono das tabelas, usada por migrations e backups |
+| `JWT_SECRET_KEY` | Segredo dos tokens, com no mínimo 32 caracteres |
+| `CREDENTIALS_ENCRYPTION_KEY` | Chave Fernet que cifra as credenciais das integrações; obrigatória em produção |
+| `APP_BASE_URL` | Endereço público, usado nos links de convite e de redefinição de senha |
+| `ENVIRONMENT` | `development`, `test` ou `production` |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Habilitam os recursos de IA |
+| `AI_RECONCILIATION_ENABLED`, `AI_DOCUMENT_EXTRACTION_ENABLED`, `AI_AGENT_ENABLED` | Liga cada recurso de IA separadamente |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Envio de e-mails (convites, senha, alertas); sem SMTP, as mensagens vão para o log fora de produção |
+| `BILLING_WEBHOOK_SECRET`, `BILLING_ENFORCE_LIMITS`, `TRIAL_DAYS` | Cobrança, limites dos planos e duração do teste grátis |
+| `STORAGE_DIR`, `MAX_UPLOAD_BYTES` | Onde os arquivos enviados ficam guardados e o tamanho máximo de envio |
+| `CORS_ORIGINS`, `DOCS_ENABLED` | CORS (nunca `*`) e a documentação `/docs` |
+| `RATE_LIMIT_*`, `LOGIN_RATE_LIMIT`, `REGISTER_RATE_LIMIT` | Limites de requisições (use Redis com mais de um processo) |
+| `LOG_LEVEL`, `LOG_FORMAT`, `SENTRY_DSN` | Logs e monitoramento de erros |
+
+---
 
 ## Automações (worker)
 
-Processo separado da API, com o mesmo `DATABASE_URL`:
+O worker é um processo separado da API, com o mesmo `DATABASE_URL`:
 
 ```bash
-python -m app.worker            # laço contínuo
+python -m app.worker
 ```
+
+Para rodar só o que estiver vencido, por exemplo a partir do cron:
 
 ```bash
-python -m app.worker --once     # só o que estiver vencido (para cron)
+python -m app.worker --once
 ```
 
-Jobs: sincronizar integrações (6 h), reconciliar pendências fiscais (24 h), alertas de contas vencidas por e-mail (24 h), encerrar assinaturas canceladas (1 h) e limpar sessões expiradas (24 h). Cada execução fica em `job_runs`; um advisory lock evita execução duplicada com mais de um worker.
+| Job | Frequência |
+|---|---|
+| Sincronizar integrações | 6 h |
+| Reconciliar pendências fiscais | 24 h |
+| Alertar contas vencidas por e-mail | 24 h |
+| Encerrar assinaturas canceladas | 1 h |
+| Limpar sessões expiradas | 24 h |
+
+Cada execução fica registrada em `job_runs`. Um advisory lock do PostgreSQL impede que dois workers rodem o mesmo job ao mesmo tempo.
+
+---
+
+## Integrações
+
+| Conector | Dados |
+|---|---|
+| **Receita Federal (CBS)** | Débitos, créditos, pagamentos, recolhimento pelo adquirente e guias de pagamento |
+| **Open Finance** | Contas e transações bancárias via agregador |
+| **NF-e** | XML de notas emitidas e recebidas via provedor |
+| **NFS-e nacional** | Notas de serviço pelo Ambiente de Dados Nacional (ADN) |
+| **ERP / contábil** | Lançamentos de sistemas contábeis por API genérica |
+
+Cada conector registra todas as chamadas, sincroniza de forma incremental e pode ser testado, sincronizado e desativado pela interface. As credenciais (client id/secret, tokens e certificado e-CNPJ A1) ficam cifradas e nunca voltam pela API.
+
+As rotas e os campos do conector da Receita seguem o modelo de serviços da Apuração Assistida da CBS e **devem ser conferidos com a documentação oficial vigente** antes do uso em produção. Cada integração aceita `config.endpoints`, `config.base_url` e `config.token_url` para ajustes sem mudar código. Com `config.sandbox = true`, o conector gera dados fictícios marcados como `simulado`.
+
+---
+
+## Segurança e privacidade
+
+- **Autenticação:** senhas com Argon2; access token curto e refresh token rotativo, com detecção de reuso; encerramento de uma sessão ou de todas; redefinição de senha por e-mail.
+- **Autorização:** perfis por organização e acesso por empresa. O perfil **usuário** é somente leitura. Detalhes em [docs/PERMISSOES.md](docs/PERMISSOES.md).
+- **Isolamento:** Row-Level Security no PostgreSQL, com a aplicação conectando por um usuário sem privilégio de ignorar as políticas.
+- **Dados sensíveis:** credenciais de integrações cifradas com Fernet; arquivos fora da pasta pública; nada de corpo de requisição, query string ou cabeçalhos nos logs.
+- **HTTP:** CSP estrita (sem `unsafe-inline`), cabeçalhos de segurança, CORS restrito e rate limiting no login, no cadastro e no assistente.
+- **Auditoria:** histórico de eventos (quem fez o quê e quando), log das chamadas de IA e das APIs externas.
+- **Operação:** imagem Docker sem root e com código somente leitura; backups com checksum e cifragem opcional.
+
+### Saúde e observabilidade
+
+- `GET /health`: processo no ar, sem tocar o banco.
+- `GET /health/ready`: banco respondendo; devolve `503` caso contrário.
+- Logs em JSON no stdout com `request_id` (cabeçalho `X-Request-ID`, também devolvido na resposta).
+- Erro inesperado devolve `500` genérico com o `request_id` para localizar no log.
+- Sentry opcional (`SENTRY_DSN`), sem dados pessoais.
+
+---
+
+## API
+
+Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empresa exigem também `X-Company-Id`. A documentação completa, com esquemas e exemplos, fica em `/docs`.
+
+| Grupo | Rotas principais |
+|---|---|
+| Autenticação | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/me`, `/auth/sessions`, `/auth/change-password`, `/auth/password-reset/*`, `/auth/invitations/accept` |
+| Organização | `/companies`, `/tenants/{id}/members`, `/tenants/{id}/invitations`, `/bank-accounts`, `/tenants/{id}/audit-logs` |
+| Documentos | `/documents/upload`, `/documents/{id}/process`, `/documents/{id}/extraction`, `/documents/{id}/confirm`, `/documents/{id}/download` |
+| Movimentações | `/transactions` (filtros por período, origem, tipo, situação e busca), `/transactions/summary` |
+| Conciliação | `/reconciliations`, `/reconciliations/{id}/matches`, `.../approve`, `.../reject`, `.../undo`, `/reconciliations/open-items` |
+| Financeiro | `/financial/summary`, `/financial/entries`, `/financial/entries/{id}/settle`, `/financial/settlements/suggest` |
+| Fiscal e CBS | `/fiscal/documents`, `/fiscal/findings`, `/fiscal/reconciliations`, `/tax/records`, `/tax/cbs/summary`, `/tax/guides` |
+| Integrações | `/integrations/providers`, `/integrations`, `/integrations/{id}/test`, `/integrations/{id}/sync`, `/integrations/{id}/logs` |
+| Assistente | `/ai-agent/ask`, `/ai-agent/capabilities`, `/ai-agent/conversations` |
+| Painel e relatórios | `/dashboard`, `/reports`, `/reports/{tipo}?format=json\|pdf\|xlsx` |
+| Assinatura | `/billing/plans`, `/billing/tenants/{id}/subscription` (consulta, troca, cancelamento e retomada), `/billing/webhook` |
+
+---
+
+## Testes e CI
+
+São 408 testes. Para rodar todos:
+
+```bash
+python -m pytest
+```
+
+Só os unitários, sem banco:
+
+```bash
+python -m pytest -m "not integration"
+```
+
+Só os de integração:
+
+```bash
+python -m pytest tests/integration
+```
+
+- Os testes de integração usam um **PostgreSQL real** em banco separado: por padrão `<banco>_test`, criado automaticamente, ou o definido em `TEST_DATABASE_URL` e `TEST_MIGRATION_DATABASE_URL`. O nome precisa terminar em `_test`.
+- O schema é recriado **somente pelas migrations** a cada execução e os testes rodam com o usuário restrito, então o Row-Level Security vale em toda a suíte.
+- Cada teste roda numa transação desfeita ao final; os arquivos vão para um diretório temporário.
+- Nenhum teste chama a OpenAI ou APIs externas: as integrações usam `httpx.MockTransport`.
+
+A [CI](.github/workflows/ci.yml) aplica as migrations num banco vazio, cria o usuário restrito, verifica com `alembic check` que modelos e migrations estão sincronizados, roda a suíte com RLS, audita as dependências com `pip-audit` e faz o build da imagem, conferindo que ela não roda como root.
+
+---
+
+## Implantação em produção
+
+### Imagem Docker
+
+```bash
+docker build -t conciliai-api .
+```
+
+Aplique as migrations com o usuário dono:
+
+```bash
+docker run --rm --network host --env-file .env conciliai-api alembic upgrade head
+```
+
+Suba a API com o usuário restrito:
+
+```bash
+docker run -d --network host --env-file .env -v conciliai_storage:/data/storage conciliai-api
+```
+
+Suba o worker com a mesma imagem:
+
+```bash
+docker run -d --network host --env-file .env conciliai-api python -m app.worker
+```
+
+### Checklist
+
+- `ENVIRONMENT=production`, `JWT_SECRET_KEY` e `CREDENTIALS_ENCRYPTION_KEY` definidos e guardados com segurança.
+- `DATABASE_URL` com o usuário restrito e `MIGRATION_DATABASE_URL` com o dono.
+- `APP_BASE_URL` com o domínio público em HTTPS, atrás de um proxy reverso (Caddy, Nginx ou o do provedor), com `FORWARDED_ALLOW_IPS` apontando para o IP do proxy.
+- SMTP configurado para convites, redefinição de senha e alertas.
+- `RATE_LIMIT_STORAGE_URI` com Redis se houver mais de um processo da API.
+- Volume persistente para `/data/storage` e backups agendados (veja abaixo).
+- Worker rodando como processo separado, ou `python -m app.worker --once` no cron.
+- `BILLING_WEBHOOK_SECRET` definido se a cobrança estiver ligada ao provedor de pagamento.
+
+---
 
 ## Backups
 
@@ -67,70 +345,24 @@ Jobs: sincronizar integrações (6 h), reconciliar pendências fiscais (24 h), a
 scripts/backup.sh /caminho/dos/backups
 ```
 
-Gera `database.dump` (pg_dump) e `storage.tar.gz` com `SHA256SUMS`; usa o usuário dono (`MIGRATION_DATABASE_URL` ou `BACKUP_DATABASE_URL`), apaga backups com mais de `BACKUP_RETENTION_DAYS` (30) e cifra com `gpg` se `BACKUP_GPG_RECIPIENT` estiver definido. Restauração (substitui os dados):
+O script gera `database.dump` (pg_dump) e `storage.tar.gz` com `SHA256SUMS`, usando o usuário dono (`MIGRATION_DATABASE_URL` ou `BACKUP_DATABASE_URL`). Ele apaga os backups com mais de `BACKUP_RETENTION_DAYS` dias (30 por padrão) e cifra com `gpg` se `BACKUP_GPG_RECIPIENT` estiver definido.
+
+A restauração substitui os dados atuais:
 
 ```bash
 scripts/restore.sh /caminho/dos/backups/20261208T030000Z --confirm
 ```
 
-## Integração com a Receita Federal (CBS)
+---
 
-As rotas e campos do conector seguem o modelo de serviços da Apuração Assistida da CBS (débitos, créditos, pagamentos, recolhimento pelo adquirente e guias) e **devem ser conferidos com a documentação oficial vigente** antes do uso em produção: cada integração aceita `config.endpoints`, `config.base_url` e `config.token_url` para ajustar sem mudar código. Para demonstração, `config.sandbox = true` gera dados fictícios marcados como `simulado`. Credenciais (client id/secret e certificado e-CNPJ A1) ficam cifradas e nunca voltam pela API.
+## Documentação complementar
 
-## Configuração
+- [docs/PERMISSOES.md](docs/PERMISSOES.md): perfis, isolamento e auditoria.
+- [docs/AUDITORIA_E_ROADMAP.md](docs/AUDITORIA_E_ROADMAP.md): histórico da auditoria técnica e da evolução do projeto.
+- `requirements.in` lista as dependências diretas, `requirements.txt` é o lock gerado em ambiente limpo e `requirements-dev.txt` acrescenta as ferramentas de teste.
 
-Toda a configuração vem de variáveis de ambiente (ou do `.env`), validadas na inicialização por [app/config.py](app/config.py). Valores inválidos impedem a API de subir com mensagem clara. As opções estão comentadas em [.env.example](.env.example).
+---
 
-## Saúde e observabilidade
+## Autor
 
-- `GET /health` — processo no ar (não toca o banco).
-- `GET /health/ready` — banco respondendo; `503` caso contrário.
-- Logs em JSON no stdout com `request_id` (cabeçalho `X-Request-ID`, também devolvido na resposta). Corpo, query string e cabeçalhos não vão para o log.
-- Erro inesperado → `500` genérico com o `request_id` para localizar no log.
-- Sentry opcional (`SENTRY_DSN`), sem dados pessoais, corpo de requisição ou variáveis locais.
-
-## Docker
-
-```bash
-docker build -t conciliacao-api .
-```
-
-Migrations (usuário dono) e depois a API (usuário restrito). No Linux, `--network host` permite usar o banco em `localhost`:
-
-```bash
-docker run --rm --network host --env-file .env conciliacao-api alembic upgrade head
-```
-
-```bash
-docker run --rm --network host --env-file .env -v conciliacao_storage:/data/storage conciliacao-api
-```
-
-A imagem roda sem root, com o código somente leitura e `/data/storage` como único diretório gravável. Atrás de proxy reverso, defina `FORWARDED_ALLOW_IPS` com o IP do proxy para o rate limiting ver o IP real do cliente.
-
-## CI
-
-[.github/workflows/ci.yml](.github/workflows/ci.yml): migrations num banco vazio → usuário restrito → `alembic check` → testes com RLS; `pip-audit` das dependências; build da imagem verificando que não roda como root.
-
-## Dependências
-
-`requirements.in` lista as dependências diretas; `requirements.txt` é o lock gerado num ambiente limpo (instruções no topo do `requirements.in`). `requirements-dev.txt` acrescenta as ferramentas de teste.
-
-## Testes
-
-```bash
-python -m pytest                      # todos
-python -m pytest -m "not integration" # só unitários (sem banco)
-python -m pytest tests/integration    # só integração
-```
-
-Os testes de integração usam um PostgreSQL real, num banco separado:
-
-- Por padrão `<banco do DATABASE_URL>_test` (ex.: `conciliacao_test`), criado automaticamente; ou defina `TEST_DATABASE_URL` (usuário da aplicação) e `TEST_MIGRATION_DATABASE_URL` (dono). O nome precisa terminar em `_test`.
-- O dono cria o banco e aplica as migrations; os testes rodam com o usuário restrito, então o Row-Level Security vale em toda a suíte.
-- O schema é apagado e recriado **somente pelas migrations** a cada execução — se uma migration quebrar, os testes quebram.
-- Cada teste roda numa transação desfeita no final; arquivos enviados vão para um diretório temporário. O banco e o `private_storage` de desenvolvimento não são tocados.
-- Nenhum teste chama a OpenAI. Onde o fluxo de IA é testado, só a chamada HTTP é substituída.
-
-- Integrações externas são testadas com `httpx.MockTransport` (`app/services/integrations/registry.TEST_TRANSPORTS`); nenhuma chamada sai para a internet.
-
-Se um bug conhecido ganhar teste antes da correção, marque-o com `xfail(strict=True)`: quando for corrigido o teste passa a "falhar" como `XPASS`, avisando para remover a marcação.
+Desenvolvido por **Juan Pedro Ribeiro Tristão**.

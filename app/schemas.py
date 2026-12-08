@@ -378,6 +378,9 @@ class TransactionOut(BaseModel):
     external_id: str | None = None
     transaction_type: str | None = None
     created_at: datetime
+    # Preenchido na listagem de movimentacoes.
+    reconciled: bool | None = None
+    source: str | None = None
 
 class ReconciliationCreateIn(BaseModel):
 
