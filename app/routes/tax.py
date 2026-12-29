@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.audit import record_event
 from app.database import get_db
 from app.models import Integration, TaxRecord
-from app.permissions import CompanyAccess, company_member, company_viewer
+from app.permissions import CompanyAccess, Role, require_company_access
 from app.schemas import GuideIn, TaxRecordOut
 from app.services.integrations import registry
 from app.services.integrations.base import IntegrationError
@@ -19,6 +19,8 @@ from app.services.tax import DISCLAIMER, cbs_summary
 
 
 router = APIRouter(prefix="/tax", tags=["Tributos (CBS)"])
+plan_viewer = require_company_access(Role.user, feature="receita_federal_cbs")
+plan_member = require_company_access(Role.accountant, feature="receita_federal_cbs")
 
 @router.get("/records", response_model=list[TaxRecordOut])
 def list_records(
@@ -29,7 +31,7 @@ def list_records(
     tax: str = "cbs",
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     query = select(TaxRecord).where(TaxRecord.company_id == access.company_id, TaxRecord.tax == tax)
@@ -51,7 +53,7 @@ def list_records(
 def summary(
     period_from: date | None = None,
     period_to: date | None = None,
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     return {"disclaimer": DISCLAIMER, "periods": cbs_summary(db, access.company_id, period_from, period_to)}
@@ -60,7 +62,7 @@ def summary(
 @router.post("/guides", status_code=201)
 def generate_guide(
     payload: GuideIn,
-    access: CompanyAccess = Depends(company_member),
+    access: CompanyAccess = Depends(plan_member),
     db: Session = Depends(get_db),
 ):
     debits = db.scalars(

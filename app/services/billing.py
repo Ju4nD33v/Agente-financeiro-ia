@@ -23,6 +23,7 @@ from app.models import (
     Plan,
     Subscription,
 )
+from app.services.stripe_billing import MANAGED_PROVIDERS, PIX_PROVIDER
 
 
 BLOCKING_STATUSES = {"cancelled"}
@@ -38,17 +39,33 @@ QUOTA_LABELS = {
 }
 
 
+INTEGRATION_FEATURES = {
+    "receita_federal_cbs": "receita_federal_cbs",
+    "open_finance": "open_finance",
+    "nfe": "conciliacao_fiscal",
+    "nfse_nacional": "conciliacao_fiscal",
+}
+
+
+def requires_payment() -> bool:
+    settings = get_settings()
+    return settings.billing_enforce_limits and bool(settings.stripe_secret_key or settings.is_production)
+
+
 def month_start(now: datetime | None = None) -> datetime:
     now = now or datetime.now(timezone.utc)
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
-def get_subscription(db: Session, tenant_id: uuid.UUID) -> tuple[Subscription, Plan] | None:
-    row = db.execute(
+def get_subscription(db: Session, tenant_id: uuid.UUID, *, lock: bool = False) -> tuple[Subscription, Plan] | None:
+    query = (
         select(Subscription, Plan)
         .join(Plan, Plan.id == Subscription.plan_id)
         .where(Subscription.tenant_id == tenant_id)
-    ).first()
+    )
+    if lock:
+        query = query.with_for_update(of=Subscription).execution_options(populate_existing=True)
+    row = db.execute(query).first()
     return (row[0], row[1]) if row else None
 
 
@@ -108,13 +125,51 @@ def subscription_is_blocked(subscription: Subscription) -> bool:
     now = datetime.now(timezone.utc)
     if subscription.status in BLOCKING_STATUSES:
         return True
-    if subscription.status == "trialing" and subscription.trial_ends_at and subscription.trial_ends_at < now:
-        return True
+    if subscription.status == "trialing":
+        return subscription.trial_ends_at is None or subscription.trial_ends_at <= now
+    if subscription.provider == PIX_PROVIDER:
+        return subscription.current_period_end is None or subscription.current_period_end <= now
+    if requires_payment():
+        if subscription.provider not in MANAGED_PROVIDERS and subscription.provider != "gateway":
+            return True
+        if subscription.current_period_end is None:
+            return True
+        if subscription.status == "active" and subscription.current_period_end <= now:
+            return True
     if subscription.status == "past_due" and subscription.current_period_end and (
         subscription.current_period_end + timedelta(days=PAST_DUE_GRACE_DAYS) < now
     ):
         return True
     return False
+
+
+def _require_active(found):
+    if found is None or subscription_is_blocked(found[0]):
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Assinatura inativa ou período de teste encerrado. Regularize o plano para continuar.",
+        )
+    return found[1]
+
+
+def require_subscription(db: Session, tenant_id: uuid.UUID, feature: str | None = None) -> None:
+    if not requires_payment():
+        return
+    plan = _require_active(get_subscription(db, tenant_id))
+    if feature and not _offers_feature(plan, feature):
+        raise HTTPException(status_code=403, detail="O recurso não está incluído no plano da organização.")
+
+
+def _offers_feature(plan: Plan, feature: str) -> bool:
+    features = plan.features or []
+    return "todos" in features or feature in features
+
+
+def feature_available(db: Session, tenant_id: uuid.UUID, feature: str | None) -> bool:
+    if not requires_payment():
+        return True
+    found = get_subscription(db, tenant_id)
+    return bool(found and not subscription_is_blocked(found[0]) and (not feature or _offers_feature(found[1], feature)))
 
 
 def check_quota(db: Session, tenant_id: uuid.UUID, quota: str, adding: int = 1) -> None:
@@ -123,17 +178,11 @@ def check_quota(db: Session, tenant_id: uuid.UUID, quota: str, adding: int = 1) 
     if not get_settings().billing_enforce_limits:
         return
 
-    found = get_subscription(db, tenant_id)
-    if found is None:
+    commercial = requires_payment()
+    found = get_subscription(db, tenant_id, lock=commercial)
+    if found is None and not commercial:
         return
-
-    subscription, plan = found
-
-    if subscription_is_blocked(subscription):
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Assinatura inativa ou período de teste encerrado. Regularize o plano para continuar.",
-        )
+    plan = _require_active(found)
 
     limit = (plan.limits or {}).get(quota)
     if limit is None:

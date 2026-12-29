@@ -57,7 +57,7 @@ from app.security import (
     new_opaque_token,
 )
 from app.services import mailer, sessions
-from app.services.billing import start_trial
+from app.services.billing import check_quota, requires_payment, start_trial
 from app.services.sessions import issue_tokens
 
 
@@ -448,9 +448,12 @@ def accept_invitation(
     db: Session = Depends(get_db),
 ):
     now = datetime.now(timezone.utc)
-    invitation = db.scalar(
-        select(Invitation).where(Invitation.token_hash == hash_token(data.token)).with_for_update()
-    )
+    token_hash = hash_token(data.token)
+    if requires_payment():
+        tenant_id = db.scalar(select(Invitation.tenant_id).where(Invitation.token_hash == token_hash))
+        if tenant_id is not None:
+            db.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update(key_share=True))
+    invitation = db.scalar(select(Invitation).where(Invitation.token_hash == token_hash).with_for_update())
     if invitation is None or invitation.accepted_at or invitation.revoked_at or invitation.expires_at <= now:
         raise HTTPException(status_code=400, detail="Convite inválido ou expirado.")
     tenant = db.get(Tenant, invitation.tenant_id)
@@ -477,6 +480,8 @@ def accept_invitation(
     if exists is not None:
         raise HTTPException(status_code=409, detail="Você já participa desta organização.")
 
+    if requires_payment():
+        check_quota(db, invitation.tenant_id, "users")
     membership = Membership(
         tenant_id=invitation.tenant_id, user_id=user.id, role=invitation.role,
         all_companies=invitation.all_companies,

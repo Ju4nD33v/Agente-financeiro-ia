@@ -1294,17 +1294,48 @@ async function settingsBilling() {
     safe(api(`/billing/tenants/${tenant}/subscription`, { company: false }), null)]);
   const isOwner = (currentMembership() || {}).role === "owner";
   const sub = current && current.subscription;
+  const stripeEnabled = current && current.stripe_enabled;
+  const managedByStripe = sub && sub.provider === "stripe";
+  const prepaid = sub && sub.provider === "stripe_pix";
+  const prepaidActive = prepaid && !current.blocked;
+  const selectingSubscription = stripeEnabled && (!managedByStripe || sub.status === "cancelled");
   const usage = current ? Object.values(current.usage) : [];
+  const choosePlan = (plan, method) => async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await api(`/billing/tenants/${tenant}/subscription/change-plan`,
+        { method: "POST", body: { plan_code: plan.code, payment_method: method }, company: false });
+      if (result.redirect_url) { location.assign(result.redirect_url); return; }
+      toast("Plano alterado.");
+      state.plan = undefined;
+      render();
+    } catch (e) { toast(e.message, true); }
+    finally { button.disabled = false; }
+  };
   return h("div", {},
+    route().params.get("pagamento") === "confirmando"
+      ? h("p", { class: "muted" }, "O plano é atualizado após a confirmação da Stripe. Se necessário, atualize a página em instantes.") : null,
     current ? h("div", { class: "grid cols-2e" },
       card(heading(`Plano atual: ${current.plan ? current.plan.name : "—"}`, sub ? chip(sub.status) : null),
         sub && sub.trial_ends_at ? h("p", { class: "muted" }, `Período de teste até ${dateBR(sub.trial_ends_at)}.`) : null,
+        prepaidActive ? h("p", { class: "muted" }, `Pago via Pix até ${dateBR(sub.current_period_end)}. Após esse período, escolha um plano para pagar o próximo mês.`) : null,
         sub && sub.cancel_at_period_end ? h("p", { class: "muted" }, "Cancelamento agendado para o fim do período.") : null,
         current.blocked ? h("div", { class: "alert-row" }, icon("alert"), "Assinatura bloqueada: novas operações estão suspensas.") : null,
-        isOwner && sub ? h("button", { onclick: async () => {
-          await api(`/billing/tenants/${tenant}/subscription/${sub.cancel_at_period_end ? "resume" : "cancel"}`, { method: "POST", company: false });
-          state.plan = undefined; render();
-        } }, sub.cancel_at_period_end ? "Manter assinatura" : "Cancelar ao fim do período") : null),
+        isOwner && sub && sub.status !== "cancelled" && (!stripeEnabled || managedByStripe)
+          ? h("button", { onclick: async () => {
+          try {
+            await api(`/billing/tenants/${tenant}/subscription/${sub.cancel_at_period_end ? "resume" : "cancel"}`, { method: "POST", company: false });
+            state.plan = undefined; render();
+          } catch (e) { toast(e.message, true); }
+        } }, sub.cancel_at_period_end ? "Manter assinatura" : "Cancelar ao fim do período") : null,
+        isOwner && stripeEnabled && managedByStripe ? h("button", { onclick: async () => {
+          try {
+            const result = await api(`/billing/tenants/${tenant}/subscription/payment-method`,
+              { method: "POST", company: false });
+            location.assign(result.redirect_url);
+          } catch (e) { toast(e.message, true); }
+        } }, "Atualizar cartão") : null),
       card(heading("Uso do plano"), usage.map((u) => {
         const pct = u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : 0;
         const bar = h("div", { class: "bar-fill" }); bar.style.width = pct + "%";
@@ -1314,6 +1345,9 @@ async function settingsBilling() {
       })))
       : card(null, h("div", { class: "empty" }, "Somente proprietários e administradores veem a assinatura.")),
     h("h2", { style: "margin-top:24px" }, "Planos"),
+    stripeEnabled ? h("p", { class: "muted" }, current.pix_enabled
+      ? "Cartão elegível com renovação automática ou Pix para pagar um mês por vez."
+      : "Cartão elegível com renovação automática.") : null,
     h("div", { class: "grid kpis" }, plans.map((p) => {
       const isCurrent = current && current.plan && current.plan.code === p.code;
       return h("div", { class: "card plan" + (isCurrent ? " current" : "") },
@@ -1322,11 +1356,14 @@ async function settingsBilling() {
           p.price_cents ? h("span", { class: "muted" }, "/mês") : null),
         h("div", { class: "legend", style: "margin:14px 0" }, Object.entries(p.limits).map(([k, v]) =>
           h("div", {}, icon("check"), h("span", { class: "small" }, LIMIT_LABEL[k] || k), h("b", {}, v ?? "ilimitado")))),
-        isOwner && current && current.plan && !isCurrent ? h("button", { class: "primary", onclick: async () => {
-          try { await api(`/billing/tenants/${tenant}/subscription/change-plan`, { method: "POST", body: { plan_code: p.code }, company: false });
-            toast("Plano alterado."); state.plan = undefined; render(); }
-          catch (e) { toast(e.message, true); }
-        } }, "Mudar para este plano") : null);
+        isOwner && current && !prepaidActive && (stripeEnabled ? p.price_cents > 0 : current.plan)
+          && (!isCurrent || selectingSubscription)
+          ? h("div", { class: "actions" },
+            h("button", { class: "primary", onclick: choosePlan(p, "card") },
+              selectingSubscription ? "Assinar com cartão" : "Mudar para este plano"),
+            current.pix_enabled && selectingSubscription
+              ? h("button", { onclick: choosePlan(p, "pix") }, "Pagar 1 mês com Pix") : null)
+          : null);
     })));
 }
 

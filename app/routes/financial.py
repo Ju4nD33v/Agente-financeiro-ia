@@ -21,6 +21,7 @@ from app.models import (
     Transaction,
 )
 from app.permissions import CompanyAccess, company_member, company_viewer
+from app.services.billing import require_subscription
 from app.schemas import (
     CounterpartyIn,
     CounterpartyOut,
@@ -338,6 +339,7 @@ def entries_from_fiscal_document(
 ):
     """NF de entrada gera contas a pagar; de saida, a receber (por parcela)."""
 
+    require_subscription(db, access.company.tenant_id, "conciliacao_fiscal")
     fiscal = db.scalar(
         select(FiscalDocument).where(
             FiscalDocument.id == fiscal_document_id,

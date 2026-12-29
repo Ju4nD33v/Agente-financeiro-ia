@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.models import AgentMessage
-from app.permissions import CompanyAccess, company_viewer
+from app.permissions import CompanyAccess, Role, require_company_access
 from app.rate_limit import limiter
 from app.schemas import AgentAnswerOut, AgentMessageOut, AgentQuestionIn
 from app.services.agent import engine
@@ -23,6 +23,7 @@ from app.services.billing import check_quota
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-agent", tags=["Agente de IA"])
+plan_viewer = require_company_access(Role.user, feature="agente_ia")
 
 HISTORY_MESSAGES = 10
 # Cliente HTTP injetavel nos testes.
@@ -41,7 +42,7 @@ def _history(db, access, conversation_id) -> list[dict]:
 
 
 @router.get("/capabilities")
-def capabilities(access: CompanyAccess = Depends(company_viewer)):
+def capabilities(access: CompanyAccess = Depends(plan_viewer)):
     settings = get_settings()
     return {
         "engine": "llm" if settings.ai_agent_enabled else "rules",
@@ -55,7 +56,7 @@ def capabilities(access: CompanyAccess = Depends(company_viewer)):
 def ask(
     request: Request,
     payload: AgentQuestionIn,
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
@@ -121,7 +122,7 @@ def ask(
 
 @router.get("/conversations")
 def list_conversations(
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     rows = db.execute(
@@ -142,7 +143,7 @@ def list_conversations(
 def get_conversation(
     conversation_id: uuid.UUID,
     limit: int = Query(200, ge=1, le=500),
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     messages = db.scalars(

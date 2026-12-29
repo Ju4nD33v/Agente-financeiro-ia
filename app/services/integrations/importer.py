@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import select
 
 from app.models import Document, DocumentSource, DocumentStatus, Transaction
+from app.services.billing import check_quota, requires_payment
 from app.services.document_processor import integration_json
 from app.services.document_processor import service as processor
 from app.services.integrations.base import IntegrationContext, IntegrationError
@@ -26,6 +27,11 @@ def existing_external_ids(context: IntegrationContext, ids: list[str], source: D
     if context.integration.bank_account_id and source == DocumentSource.bank:
         query = query.where(Document.bank_account_id == context.integration.bank_account_id)
     return set(context.db.scalars(query).all())
+
+
+def _check_import_quota(context):
+    if requires_payment():
+        check_quota(context.db, context.company.tenant_id, "documents_per_month")
 
 
 def import_transactions(
@@ -51,6 +57,7 @@ def import_transactions(
     if not new:
         return None, skipped
 
+    _check_import_quota(context)
     content = integration_json.build(new, metadata)
     file_hash = hashlib.sha256(content).hexdigest()
     document_id = uuid.uuid4()
@@ -95,6 +102,7 @@ def import_fiscal_xml(context: IntegrationContext, xml: bytes, name: str) -> tup
     if exists:
         return "duplicate", None
 
+    _check_import_quota(context)
     document_id = uuid.uuid4()
     key = f"{context.company.id}/{document_id}.xml"
     context.storage.save(key, xml)

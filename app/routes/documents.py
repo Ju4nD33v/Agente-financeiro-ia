@@ -30,7 +30,7 @@ from app.models import (
 )
 from app.permissions import CompanyAccess, company_member, company_viewer
 from app.schemas import ExtractionConfirmIn, ExtractionOut, ProcessingRunOut
-from app.services.billing import check_quota
+from app.services.billing import check_quota, require_subscription
 from app.services.document_processor import service as processor
 from app.storage import LocalStorage
 from app.validators import MAX_FILE_SIZE_BYTES, validate_and_identify_file
@@ -143,6 +143,8 @@ async def upload_document(
 
     content = await _read_bounded(file, MAX_FILE_SIZE_BYTES)
     ext, mime_type = validate_and_identify_file(file.filename or "", content)
+    if source == DocumentSource.fiscal or ext.lower() == ".xml":
+        require_subscription(db, access.company.tenant_id, "conciliacao_fiscal")
 
     file_hash = hashlib.sha256(content).hexdigest()
     existing = db.scalar(
@@ -373,6 +375,8 @@ def read_extraction(
 
     document = _get_document(db, access, document_id)
     data = document.extracted_data or {}
+    if document.source == DocumentSource.fiscal or data.get("fiscal_documents"):
+        require_subscription(db, access.company.tenant_id, "conciliacao_fiscal")
 
     return {
         "document_id": document.id,

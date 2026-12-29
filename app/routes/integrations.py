@@ -19,13 +19,14 @@ from app.schemas import (
     IntegrationUpdateIn,
     SyncResultOut,
 )
-from app.services.billing import check_quota
+from app.services.billing import INTEGRATION_FEATURES, check_quota, require_subscription
 from app.services.integrations import registry
 from app.services.integrations.base import IntegrationError
 
 
 router = APIRouter(prefix="/integrations", tags=["Integrações"])
 company_admin = require_company_access(Role.admin)
+company_admin_deactivate = require_company_access(Role.admin, check_payment=False)
 
 # Chaves de configuracao que nunca devem receber segredos.
 FORBIDDEN_CONFIG_KEYS = {"password", "senha", "secret", "client_secret", "token", "api_key", "apikey"}
@@ -68,6 +69,7 @@ def _public(cls) -> set[str]:
 
 
 def _validate_payload(db, access, provider, credentials, config, bank_account_id):
+    require_subscription(db, access.company.tenant_id, INTEGRATION_FEATURES.get(provider))
     try:
         cls = registry.get_connector_class(provider)
     except IntegrationError as error:
@@ -183,6 +185,8 @@ def update_integration(
         integration.encrypted_credentials = encrypt_json(current)
         changed.append("credentials")
     if payload.status is not None:
+        if payload.status == "active" and integration.status == "inactive":
+            check_quota(db, access.company.tenant_id, "integrations")
         integration.status = payload.status
         changed.append("status")
 
@@ -197,7 +201,7 @@ def update_integration(
 @router.post("/{integration_id}/deactivate", response_model=IntegrationOut)
 def deactivate_integration(
     integration_id: uuid.UUID,
-    access: CompanyAccess = Depends(company_admin),
+    access: CompanyAccess = Depends(company_admin_deactivate),
     db: Session = Depends(get_db),
 ):
     integration = _get(db, access, integration_id, lock=True)
@@ -217,6 +221,7 @@ def test_integration(
     db: Session = Depends(get_db),
 ):
     integration = _get(db, access, integration_id)
+    require_subscription(db, access.company.tenant_id, INTEGRATION_FEATURES.get(integration.provider))
     try:
         connector = registry.build_connector(db, integration, access.company, user_id=access.user.id, storage=documents_routes.storage)
         result = connector.test_connection()
@@ -238,6 +243,7 @@ def sync_integration(
     integration = _get(db, access, integration_id, lock=True)
     if integration.status == "inactive":
         raise HTTPException(status_code=409, detail="Integração inativa.")
+    require_subscription(db, access.company.tenant_id, INTEGRATION_FEATURES.get(integration.provider))
     if integration.provider in ("open_finance", "nfe", "nfse_nacional", "erp_generic"):
         check_quota(db, access.company.tenant_id, "documents_per_month")
 

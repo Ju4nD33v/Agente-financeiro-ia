@@ -132,7 +132,7 @@ def _new(key, title, company, start, end) -> Report:
 
 # ------------------------------------------------------------------ painel
 
-def dashboard(db: Session, company, start: date, end: date) -> dict:
+def dashboard(db: Session, company, start: date, end: date, *, include_fiscal=True, include_tax=True) -> dict:
     company_id = company.id
     locked = _locked_subquery(company_id)
 
@@ -167,7 +167,7 @@ def dashboard(db: Session, company, start: date, end: date) -> dict:
         select(FiscalFinding.finding_type, FiscalFinding.severity, func.count(FiscalFinding.id))
         .where(FiscalFinding.company_id == company_id, FiscalFinding.status == "open")
         .group_by(FiscalFinding.finding_type, FiscalFinding.severity)
-    ).all()
+    ).all() if include_fiscal else []
     by_type: dict = {}
     by_severity = {"high": 0, "medium": 0, "low": 0}
     for finding_type, severity, count in findings:
@@ -179,7 +179,7 @@ def dashboard(db: Session, company, start: date, end: date) -> dict:
             TaxRecord.company_id == company_id, TaxRecord.tax == "cbs", TaxRecord.record_type == "debit",
             TaxRecord.status.in_(("open", "partially_paid")),
         )
-    )
+    ) if include_tax else ZERO
 
     # Fluxo dos ultimos 6 meses ate o fim do periodo
     months = []
@@ -262,7 +262,7 @@ def reconciliation_report(db, company, start, end) -> Report:
     return report
 
 
-def divergences_report(db, company, start, end) -> Report:
+def divergences_report(db, company, start, end, *, include_fiscal=True) -> Report:
     report = _new("divergences", "Relatório de divergências", company, start, end)
     matches = db.scalars(
         select(ReconciliationMatch)
@@ -277,7 +277,7 @@ def divergences_report(db, company, start, end) -> Report:
             FiscalFinding.company_id == company.id,
             FiscalFinding.reference_date >= start, FiscalFinding.reference_date <= end,
         ).order_by(FiscalFinding.reference_date)
-    ).all()
+    ).all() if include_fiscal else []
     report.summary = [
         ("Itens de conciliação para revisão", len(matches)),
         ("Pendências fiscais", len(findings)),
@@ -419,9 +419,9 @@ def tax_report(db, company, start, end) -> Report:
     return report
 
 
-def monthly_report(db, company, start, end) -> Report:
+def monthly_report(db, company, start, end, *, include_fiscal=True, include_tax=True) -> Report:
     report = _new("monthly", "Relatório mensal da empresa", company, start, end)
-    data = dashboard(db, company, start, end)
+    data = dashboard(db, company, start, end, include_fiscal=include_fiscal, include_tax=include_tax)
     rec = data["reconciliation"]
     fin = data["financial"]
     inflow, outflow = db.execute(

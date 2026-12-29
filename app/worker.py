@@ -38,7 +38,7 @@ from app.models import (
     User,
 )
 from app.observability import configure_logging
-from app.services import mailer
+from app.services import billing, mailer
 from app.services.financial import service as financial
 from app.services.fiscal import reconciliation as fiscal_reconciliation
 from app.services.integrations import registry
@@ -87,6 +87,8 @@ def sync_integrations(db: Session) -> dict:
                 )
                 if integration is None:
                     continue
+                if not billing.feature_available(tdb, tenant_id, billing.INTEGRATION_FEATURES.get(integration.provider)):
+                    continue
                 company = tdb.get(Company, company_id)
                 try:
                     registry.run_sync(tdb, integration, company, storage=storage)
@@ -110,6 +112,8 @@ def refresh_fiscal_findings(db: Session) -> dict:
     runs = 0
     for tenant_id in _active_tenants(db):
         with _session_for(tenant_id) as tdb:
+            if not billing.feature_available(tdb, tenant_id, "conciliacao_fiscal"):
+                continue
             companies = tdb.scalars(select(Company).where(Company.is_active.is_(True))).all()
             for company in companies:
                 has_data = tdb.scalar(

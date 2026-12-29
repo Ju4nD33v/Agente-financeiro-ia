@@ -267,7 +267,19 @@ Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empr
 | Integrações | `/integrations/providers`, `/integrations`, `/integrations/{id}/test`, `/integrations/{id}/sync`, `/integrations/{id}/logs` |
 | Assistente | `/ai-agent/ask`, `/ai-agent/capabilities`, `/ai-agent/conversations` |
 | Painel e relatórios | `/dashboard`, `/reports`, `/reports/{tipo}?format=json\|pdf\|xlsx` |
-| Assinatura | `/billing/plans`, `/billing/tenants/{id}/subscription` (consulta, troca, cancelamento e retomada), `/billing/webhook` |
+| Assinatura | `/billing/plans`, `/billing/tenants/{id}/subscription` (consulta, troca, cancelamento, retomada e cartão), `/billing/stripe/webhook`, `/billing/webhook` |
+
+### Assinaturas com Stripe
+
+1. No ambiente de teste da Stripe, cadastre preços recorrentes mensais em BRL. Use R$ 149 para `starter`, R$ 399 para `professional` e R$ 999 para `office`. O Enterprise é contratado sob consulta.
+2. Configure o Portal do cliente para atualização do cartão e da assinatura. Adicione os três preços às opções de troca e selecione a cobrança imediata das diferenças de preço (`always_invoice`). O Concilia IA verifica os limites da organização antes de enviar o cliente à confirmação. Um upgrade só libera o plano superior após confirmar uma fatura paga com o novo preço.
+3. Cadastre `POST /billing/stripe/webhook` no Workbench com os eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `charge.refunded` e `charge.dispute.created`. Em um teste local, use o encaminhamento da Stripe CLI.
+4. Defina `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRICE_IDS` no ambiente do servidor. Use apenas valores do mesmo ambiente Stripe e configure `APP_BASE_URL` com a origem pública do aplicativo. Se a conta estiver habilitada para Pix, defina `STRIPE_PIX_ENABLED=true`. Aplique `alembic upgrade head`.
+5. Em Configurações → Plano, teste com um proprietário da organização. Confirme o Checkout com cartão de teste, verifique o plano após a entrega do webhook, troque de plano e teste cancelamento e retomada. No Pix, confira que a sessão pendente preserva o acesso anterior e que a confirmação abre um mês de acesso. Teste a expiração, reembolso e as permissões de um administrador e de outro tenant. Repita a configuração no ambiente de produção após a validação em teste.
+
+O Checkout define o valor com base no plano ativo e confere o preço correspondente na Stripe. A opção cartão usa renovação automática, conforme a elegibilidade da bandeira e do emissor. No Pix, a organização paga um mês por vez e pode contratar novamente após o período vigente. A confirmação do pagamento chega pelo webhook. O período de avaliação existente continua regido por `TRIAL_DAYS`. Com cobrança comercial, a API verifica a assinatura e os recursos do plano no servidor.
+
+Referências. [Webhooks de assinaturas](https://docs.stripe.com/billing/subscriptions/webhooks), [fluxos do Portal do cliente](https://docs.stripe.com/customer-management/portal-deep-links) e [meios de pagamento aceitos no Brasil](https://support.stripe.com/questions/accepted-payment-methods-in-brazil).
 
 ---
 
