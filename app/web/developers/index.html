@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090B10">
+<meta name="description" content="Concilia IA API — playground de conciliação financeira para desenvolvedores. Experimente lotes, divergências, webhooks e auditoria de saldo com dados fictícios.">
+<title>Concilia IA — Portal da API</title>
+<link rel="icon" href="/app/concilia.webp">
+<link rel="stylesheet" href="/app/theme.css">
+<link rel="stylesheet" href="/app/developers/portal.css">
+</head>
+<body>
+<a class="skip" href="#playground">Ir para o playground</a>
+<div class="shell">
+<aside class="sidebar" id="sidebar" aria-label="Navegação do portal">
+  <a class="brand" href="#overview" aria-label="Concilia IA API, início">
+    <img src="/app/concilia.webp" alt="" width="36" height="36"><div><div class="brand-name">Concilia <span>IA</span></div><div class="brand-sub">DEVELOPERS</div></div>
+  </a>
+  <nav aria-label="Seções do portal">
+    <div class="nav-group">
+      <a class="nav-item active" data-section="overview" href="#overview"><span class="nav-symbol" aria-hidden="true">⌂</span>Visão geral</a>
+      <a class="nav-item" data-section="playground" href="#playground"><span class="nav-symbol mono" aria-hidden="true">&gt;_</span>API Playground</a>
+    </div>
+    <p class="nav-heading">Referência da API</p>
+    <div class="nav-group" id="nav-endpoints"></div>
+    <p class="nav-heading">Recursos</p>
+    <div class="nav-group">
+      <a class="nav-item" data-section="sdk" href="#sdk"><span class="nav-symbol mono" aria-hidden="true">&lt;/&gt;</span>SDKs e exemplos</a>
+      <a class="nav-item" data-section="errors" href="#errors"><span class="nav-symbol" aria-hidden="true">!</span>Códigos de erro</a>
+      <a class="nav-item" data-section="webhooks" href="#webhooks"><span class="nav-symbol" aria-hidden="true">◎</span>Eventos de webhook</a>
+      <a class="nav-item" data-section="integration" href="#integration"><span class="nav-symbol" aria-hidden="true">↔</span>Integração real</a>
+    </div>
+  </nav>
+  <div class="sidebar-bottom"><a class="platform-link" href="/app/#/painel">Voltar à plataforma</a><div class="sandbox-card"><strong><span class="dot success" aria-hidden="true"></span>Sandbox local</strong><p>Ambiente de simulação. Nenhum dado bancário real é enviado.</p></div><div class="version">Contrato de exemplo · BRL</div></div>
+</aside>
+<button type="button" id="overlay" class="overlay" tabindex="-1" aria-label="Fechar navegação"></button>
+<div class="main" id="main-content">
+<header class="topbar">
+  <div class="top-left"><button class="btn icon-only menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="sidebar" aria-label="Abrir navegação">☰</button><a href="#overview" class="mobile-brand"><img src="/app/concilia.webp" alt=""><span>Concilia IA</span></a><div class="crumb"><span>Developers</span><span class="sep">/</span><strong id="breadcrumb">Visão geral</strong></div></div>
+  <div class="top-actions"><button class="search-trigger" id="search-trigger" aria-haspopup="dialog"><span class="search-symbol" aria-hidden="true">⌕</span><span class="search-text">Buscar na documentação</span><kbd id="search-shortcut">Ctrl K</kbd><span class="sr-only">Busca rápida</span></button><span class="chip good sandbox-top"><span class="dot" aria-hidden="true"></span>Sandbox</span></div>
+</header>
+<main class="content">
+  <section class="hero" id="overview" aria-labelledby="hero-title">
+    <div class="hero-copy"><p class="hero-tag"><span class="dot" aria-hidden="true"></span>API de conciliação financeira</p><h1 id="hero-title">Concilie <em>cada centavo</em><br>com uma API.</h1><p>Compare vendas, recebimentos e liquidações. Detecte diferenças de MDR, valor e prazo com um motor de conciliação que você pode experimentar agora.</p><div class="hero-actions"><a class="btn primary" href="#playground"><span class="mono" aria-hidden="true">&gt;_</span>Testar API</a><a class="btn ghost" href="#sdk">Ver código</a></div><div class="hero-note">Dados BRL fictícios · Nenhuma conexão bancária · Contratos ilustrativos</div></div>
+    <div class="flow-wrap">
+      <div class="flow-label"><span>Fluxo de conciliação</span><span class="live"><span class="dot" aria-hidden="true"></span>SIMULAÇÃO</span></div>
+      <div class="flow-diagram" aria-label="Adquirente e extrato bancário são comparados pelo motor de conciliação, gerando um status">
+        <div class="sources"><div class="flow-node"><div class="node-mark" aria-hidden="true">▤</div><div class="node-text">Adquirente / PSP</div><div class="node-sub">PIX · Cartões · Boleto</div></div><div class="flow-node"><div class="node-mark" aria-hidden="true">≡</div><div class="node-text">Extrato bancário</div><div class="node-sub">OFX / CNAB</div></div></div>
+        <div class="join" aria-hidden="true"><div class="line"></div></div>
+        <div class="flow-node engine"><div class="node-mark green" aria-hidden="true">⟲</div><div class="node-text">Match Engine</div><div class="node-sub">ID · Valor · Data</div></div>
+        <div class="flow-link" aria-hidden="true"></div>
+        <div class="flow-node outcome" id="hero-outcome" data-tone="success"><div class="node-mark green" id="hero-symbol" aria-hidden="true">✓</div><div class="node-text" id="hero-status">Conciliado 100%</div><div class="node-sub" id="hero-status-sub">4 de 4 registros</div></div>
+      </div>
+      <div class="flow-bottom"><span>Detecção por chave de referência</span><code id="hero-lot">batch_demo_01</code></div>
+    </div>
+  </section>
+  <section class="metrics" aria-label="Métricas da última simulação">
+    <div class="metric"><div class="metric-icon" aria-hidden="true">✓</div><div><div class="metric-label">Taxa de match</div><div class="metric-value" id="metric-match">100%</div><div class="metric-caption" id="metric-match-caption">4 de 4 registros</div></div></div>
+    <div class="metric"><div class="metric-icon" aria-hidden="true">◷</div><div><div class="metric-label">Latência simulada</div><div class="metric-value" id="metric-latency">—</div><div class="metric-caption" id="metric-latency-caption">Execute uma requisição</div></div></div>
+    <div class="metric"><div class="metric-icon" aria-hidden="true">▥</div><div><div class="metric-label">Total previsto</div><div class="metric-value" id="metric-total">R$ 0</div><div class="metric-caption" id="metric-total-caption">Valores em BRL</div></div></div>
+  </section>
+  <section id="playground" class="section" aria-labelledby="playground-title">
+    <div class="section-heading"><div><h2 id="playground-title">API Playground</h2><p>Selecione um endpoint, edite o JSON e observe o resultado calculado.</p></div><span class="right-text">HTTP · JSON · BRL</span></div>
+    <div class="panel playground">
+      <div class="endpoint-config"><div><label class="control-label" for="endpoint-select">Endpoint</label><div class="endpoint-select-wrap"><select id="endpoint-select" class="endpoint-select"></select></div><p id="endpoint-hint" class="endpoint-hint"></p></div><div><div class="control-label">Chave fictícia de demonstração</div><div class="testkey"><code id="api-key">sk_test_concil_demo</code><button class="btn small" id="copy-key" aria-label="Copiar chave de teste"><span class="copy-icon" aria-hidden="true"></span>Copiar</button></div></div></div>
+      <div class="scenarios" id="scenario-group" role="radiogroup" aria-label="Cenários de teste"><span class="scenarios-label">Cenário de teste</span><button class="scenario" role="radio" aria-checked="true" data-scenario="200"><span class="num">200</span>Conciliado</button><button class="scenario warn" role="radio" aria-checked="false" data-scenario="206"><span class="num">206</span>MDR divergente</button><button class="scenario bad" role="radio" aria-checked="false" data-scenario="422"><span class="num">422</span>Arquivo inválido</button><button class="scenario bad" role="radio" aria-checked="false" data-scenario="401"><span class="num">401</span>Não autorizado</button></div>
+      <div class="workspace">
+        <div class="request">
+          <div class="pane-title"><strong><span class="pane-icon" aria-hidden="true">&gt;_</span>Requisição</strong><div class="actions"><button class="btn small ghost" id="reset-payload">Restaurar</button><button class="btn small ghost" id="copy-payload" aria-label="Copiar payload"><span class="copy-icon" aria-hidden="true"></span>Copiar</button></div></div>
+          <div class="request-line"><span id="request-method" class="method">POST</span><code id="request-url">/v1/reconciliations/batches</code></div>
+          <div class="event-switch" id="event-switch" hidden aria-label="Tipo de evento"><span class="dim event-label">Evento</span><button data-event="reconciliation.discrepancy_found" aria-pressed="false">discrepancy_found</button><button data-event="settlement.confirmed" aria-pressed="true">settlement.confirmed</button></div>
+          <div class="field-header"><span id="payload-label">BODY · APPLICATION/JSON</span><span id="payload-size">JSON</span></div>
+          <div class="editor"><pre class="editor-highlight" id="editor-highlight" aria-hidden="true"></pre><textarea id="payload" aria-label="Payload JSON editável" aria-describedby="payload-error" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
+          <div class="editor-invalid" id="payload-error" aria-live="polite"></div>
+          <div class="request-foot"><span class="run-info">Resposta gerada no navegador</span><button class="btn primary run-button" id="run"><span class="run-glyph" aria-hidden="true">▶</span><span id="run-label">Executar requisição</span></button></div>
+        </div>
+        <div class="response" id="response" aria-busy="false">
+          <div class="pane-title"><strong><span class="pane-icon" aria-hidden="true">{ }</span>Resposta</strong><div class="actions"><button class="btn small ghost" id="copy-response" aria-label="Copiar resposta"><span class="copy-icon" aria-hidden="true"></span>Copiar</button></div></div>
+          <div class="tabbar" id="response-tabs" role="tablist" aria-label="Visualização da resposta"><button id="visual-tab" role="tab" data-tab="visual" aria-controls="visual-panel" aria-selected="true">Visão visual</button><button id="json-tab" role="tab" data-tab="json" aria-controls="json-panel" aria-selected="false" tabindex="-1">JSON</button><span class="tab-indicator" aria-hidden="true"></span></div>
+          <div class="response-status"><span class="chip good" id="response-status"><span class="dot" aria-hidden="true"></span>200 OK</span><span class="latency mono" id="response-latency">Exemplo · simulador</span></div>
+          <div class="response-body" id="response-body" data-busy="false">
+            <div id="visual-panel" class="response-panel visual" role="tabpanel" aria-labelledby="visual-tab" tabindex="0"></div>
+            <div id="json-panel" class="response-panel" role="tabpanel" aria-labelledby="json-tab" tabindex="0" hidden><pre id="response-json"></pre></div>
+            <div class="processing" aria-hidden="true"><span><span class="dot"></span>Processando lote…</span></div>
+          </div>
+          <div class="response-foot"><p id="response-note" class="status-note">Dados de demonstração</p><button class="btn small ghost" id="response-view-toggle">Ver JSON</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="sr-only" role="status" aria-live="polite" id="execution-announcement"></p>
+  </section>
+  <section class="section" id="sdk" aria-labelledby="sdk-title">
+    <div class="section-heading"><div><h2 id="sdk-title">Integre em minutos</h2><p>Snippets atualizados automaticamente conforme o endpoint e o payload.</p></div><span class="right-text">4 linguagens</span></div>
+    <div class="panel sdk">
+      <div class="sdk-info"><h3>Seu primeiro request</h3><p>Os exemplos usam variáveis de ambiente. Substitua a URL e o token pelos dados da API real quando os contratos estiverem implementados.</p><div class="sdk-endpoint"><span class="method" id="sdk-method">POST</span><code id="sdk-path">/v1/reconciliations/batches</code></div><div class="env-list"><div class="env-item"><span class="env-icon" aria-hidden="true">↔</span><div><code>CONCIL_API_URL</code>Origem/base da API</div></div><div class="env-item"><span class="env-icon" aria-hidden="true">⌁</span><div><code>CONCIL_API_KEY</code>Token Bearer no servidor</div></div></div></div>
+      <div class="sdk-code"><div class="sdk-top"><div class="tabbar" id="sdk-tabs" role="tablist" aria-label="Linguagem do snippet"><button id="sdk-curl" data-lang="curl" role="tab" aria-controls="snippet-panel" aria-selected="true">cURL</button><button id="sdk-node" data-lang="node" role="tab" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Node.js / TS</button><button id="sdk-python" data-lang="python" role="tab" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Python</button><button id="sdk-php" data-lang="php" role="tab" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">PHP</button><span class="tab-indicator" aria-hidden="true"></span></div><button class="btn small ghost" id="copy-snippet" aria-label="Copiar código"><span class="copy-icon" aria-hidden="true"></span><span class="copy-label">Copiar</span></button></div><div class="snippet-panel" id="snippet-panel" role="tabpanel" aria-labelledby="sdk-curl" tabindex="0"><pre id="snippet"></pre></div></div>
+    </div>
+  </section>
+  <section class="section" aria-labelledby="reference-title"><div class="section-heading"><div><h2 id="reference-title">Referência rápida</h2><p>Explore os erros e eventos diretamente no playground.</p></div></div>
+    <div class="docs-grid">
+      <div class="panel doc-card" id="errors"><h3>Códigos de resposta</h3><p>Cada resposta inclui um código HTTP simulado e uma mensagem estruturada.</p><div class="doc-list" id="error-list"></div></div>
+      <div class="panel doc-card" id="webhooks"><h3>Eventos de webhook</h3><p>Visualize os objetos de evento. Nenhum webhook é entregue a um servidor externo.</p><div class="doc-list" id="webhook-list"></div></div>
+    </div>
+  </section>
+  <section class="section" id="integration" aria-labelledby="integration-title"><div class="section-heading"><div><h2 id="integration-title">Da simulação à API real</h2><p>O contrato apresentado é demonstrativo. As rotas /v1 deste playground ainda não correspondem aos endpoints de produção da plataforma.</p></div></div><div class="panel doc-card"><h3>Transportes separados</h3><p>O portal usa um motor local determinístico. No arquivo HTML, alterne o adaptador de transporte para <code>createHttpTransport()</code> e mapeie a resposta real para o formato do simulador. Guarde credenciais exclusivamente no servidor. O contrato ilustrativo usa valores em centavos inteiros, referências e datas ISO.</p><div class="env-list"><div class="env-item"><span class="env-icon" aria-hidden="true">1</span><div><code>CONFIG / createHttpTransport</code>URL base, token efêmero ou proxy autenticado.</div></div><div class="env-item"><span class="env-icon" aria-hidden="true">2</span><div><code>normalizeResponse</code>Adapte o corpo e os códigos reais dos endpoints; 206 é um cenário didático de divergência, não uma recomendação de contrato HTTP.</div></div></div></div></section>
+  <footer class="footer"><span><strong>Concilia IA</strong> · Portal de desenvolvedores</span><span>Sandbox demonstrativo · Os resultados não comprovam liquidação real.</span></footer>
+</main>
+</div></div>
+<dialog id="search-dialog" aria-labelledby="search-title"><div class="dialog-title"><h2 id="search-title">Buscar na documentação</h2><button class="btn icon-only ghost" id="close-search" aria-label="Fechar busca">×</button></div><div class="dialog-body"><label class="dialog-input"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="Endpoint, código HTTP ou webhook…" aria-label="Pesquisar endpoints, erros e webhooks" autocomplete="off"></label><div class="search-results" id="search-results" aria-label="Resultados da busca"></div><p id="search-empty" class="muted" hidden>Nenhum resultado encontrado.</p></div><div class="dialog-help"><span><kbd>↑</kbd><kbd>↓</kbd> navegar · <kbd>Enter</kbd> abrir</span><span><kbd>Esc</kbd> fechar</span></div></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite" data-tone="success"><strong id="toast-icon" aria-hidden="true">✓</strong><span id="toast-text"></span></div>
+<!-- 1. CONFIGURAÇÃO E CONTRATOS DO SANDBOX -->
+<script src="/app/developers/config.js" defer></script>
+<!-- 2. MATCH ENGINE: valores em centavos, sem dependência do DOM -->
+<script src="/app/developers/match-engine.js" defer></script>
+<!-- 3. CAMADA DE TRANSPORTE: Sandbox ou API real via BFF -->
+<script src="/app/developers/transport.js" defer></script>
+<!-- 4. GERADOR DE SNIPPETS: URL, método, parâmetros e payload reativos -->
+<script src="/app/developers/snippet-engine.js" defer></script>
+<!-- 5. LAYOUT, CONTROLADORES DE ANIMAÇÃO, ESTADO E ACESSIBILIDADE -->
+<script src="/app/developers/ui.js" defer></script>
+</body>
+</html>

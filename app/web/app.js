@@ -80,6 +80,7 @@ const ICONS = {
   clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
   x: ["M18 6 6 18", "M6 6l12 12"],
   menu: ["M3 6h18", "M3 12h18", "M3 18h18"],
+  code: ["M8 6 2 12l6 6", "M16 6l6 6-6 6", "M14 4l-4 16"],
 };
 function icon(name, size) {
   return s("svg", { class: "svg-icon", viewBox: "0 0 24 24", width: size || 18, height: size || 18, "aria-hidden": "true" },
@@ -120,11 +121,11 @@ const STATUS = {
 };
 const chip = (status, text) => {
   const [label, tone] = STATUS[status] || [status || "—", "blue"];
-  return h("span", { class: "chip tone-" + tone }, text || label);
+  return h("span", { class: "chip tone-" + tone, "data-status": status }, text || label);
 };
 
 function toast(message, error = false) {
-  const el = h("div", { role: error ? "alert" : "status", class: "toast" + (error ? " error" : "") }, message);
+  const el = h("div", { role: error ? "alert" : "status", class: "toast" + (error ? " error" : "") }, icon(error ? "alert" : "check"), message);
   (error && document.querySelector("dialog[open]") || document.body).append(el);
   setTimeout(() => el.remove(), 4500);
 }
@@ -132,7 +133,7 @@ function toast(message, error = false) {
 function table(columns, rows, empty = "Nenhum registro.") {
   if (!rows.length) return h("div", { class: "empty" }, empty);
   return h("div", { class: "table-wrap" }, h("table", {},
-    h("thead", {}, h("tr", {}, columns.map((c) => h("th", { class: c.num ? "num" : "" }, c.label)))),
+    h("thead", {}, h("tr", {}, columns.map((c) => h("th", { class: c.num ? "num" : "", scope: "col" }, c.label)))),
     h("tbody", {}, rows.map((row) => h("tr", {}, columns.map((c) =>
       h("td", { class: c.num ? "num" : "", "data-label": c.label }, c.render ? c.render(row) : row[c.key] ?? "—")))))));
 }
@@ -183,7 +184,7 @@ function trendLine(current, previous, inverse = false) {
 
 function tabs(items, active, hrefFor) {
   return h("div", { class: "tabs" }, items.map(([key, label, count]) =>
-    h("a", { href: hrefFor(key), class: key === active ? "active" : "" }, label,
+    h("a", { href: hrefFor(key), class: key === active ? "active" : "", "aria-current": key === active ? "page" : null }, label,
       count !== undefined && count !== null ? h("span", { class: "count" }, num(count)) : null)));
 }
 
@@ -216,7 +217,7 @@ function lineChart(labels, series, { height = 240 } = {}) {
   const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Gráfico de linhas" });
   for (let k = 0; k <= 4; k++) {
     const v = (max * k) / 4;
-    svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "#e5e9f2" }),
+    svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "chart-grid" }),
       s("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, compact(v)));
   }
   labels.forEach((label, i) => svg.append(s("text", { x: x(i), y: H - 8, "text-anchor": "middle" }, label)));
@@ -228,7 +229,7 @@ function lineChart(labels, series, { height = 240 } = {}) {
     }
     svg.append(s("polyline", { points: points.join(" "), fill: "none", stroke: serie.color, "stroke-width": 2.5,
       "stroke-linejoin": "round", "stroke-linecap": "round" }));
-    serie.values.forEach((v, i) => svg.append(s("circle", { cx: x(i), cy: y(v), r: 4, fill: "#fff", stroke: serie.color, "stroke-width": 2 },
+    serie.values.forEach((v, i) => svg.append(s("circle", { cx: x(i), cy: y(v), r: 4, class: "chart-point", stroke: serie.color, "stroke-width": 2 },
       s("title", {}, `${serie.name} · ${labels[i]}: ${brl(v)}`))));
   });
   return svg;
@@ -244,7 +245,7 @@ function donut(segments, centerTop, centerBottom) {
   const total = segments.reduce((a, x) => a + Number(x.value || 0), 0);
   const r = 62, c = 2 * Math.PI * r;
   const svg = s("svg", { class: "chart", viewBox: "0 0 180 180", role: "img", "aria-label": "Gráfico de rosca" },
-    s("circle", { cx: 90, cy: 90, r, fill: "none", stroke: "#eef1f7", "stroke-width": 20 }));
+    s("circle", { cx: 90, cy: 90, r, fill: "none", class: "chart-track", "stroke-width": 20 }));
   let offset = 0;
   for (const seg of segments) {
     const len = total ? (Number(seg.value) / total) * c : 0;
@@ -255,8 +256,8 @@ function donut(segments, centerTop, centerBottom) {
     }
     offset += len;
   }
-  svg.append(s("text", { x: 90, y: 88, "text-anchor": "middle", "font-size": 24, "font-weight": 700, fill: "#16213b" }, centerTop),
-    s("text", { x: 90, y: 108, "text-anchor": "middle", "font-size": 11, fill: "#6b7690" }, centerBottom));
+  svg.append(s("text", { x: 90, y: 88, "text-anchor": "middle", "font-size": 24, "font-weight": 700, class: "donut-value" }, centerTop),
+    s("text", { x: 90, y: 108, "text-anchor": "middle", "font-size": 11, class: "donut-caption" }, centerBottom));
   const legend = h("div", { class: "legend" }, segments.map((seg) => {
     const dot = h("i"); dot.style.background = seg.color;
     return h("div", {}, dot, seg.label, h("b", {}, num(seg.value)));
@@ -272,7 +273,7 @@ function chartLegend(items) {
   }));
 }
 
-const COLORS = { blue: "#2563eb", green: "#16a34a", red: "#dc2626", amber: "#d97706", purple: "#7c3aed", gray: "#cbd5e1" };
+const COLORS = { blue: "#80b8ff", green: "#10b981", red: "#ef7777", amber: "#f59e0b", purple: "#a78bfa", gray: "#8191a9" };
 
 // ------------------------------------------------------------------ API
 
@@ -335,7 +336,7 @@ function refreshSession() {
 }
 
 function logoutLocal() {
-  state.access = null; state.refresh = null; state.me = null; state.plan = undefined; state.notifications = null;
+  state.access = null; state.refresh = null; state.me = null; state.conversationId = null; state.plan = undefined; state.notifications = null;
   sessionStorage.removeItem("refresh_token");
 }
 
@@ -381,32 +382,43 @@ async function render() {
   const root = document.getElementById("root");
   const { name, params } = route();
   document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
-
   if (ALIASES[name]) { location.replace("#/" + ALIASES[name]); return; }
-  if (PUBLIC[name]) { root.replaceChildren(PUBLIC[name](params)); return; }
+  if (PUBLIC[name]) {
+    document.title = "Concilia IA · Acesso";
+    root.replaceChildren(PUBLIC[name](params)); return;
+  }
   if (!state.access && state.refresh) await refreshSession();
   if (!state.access) { location.hash = "#/login"; return; }
-
   if (!state.me) {
     try { state.me = await api("/auth/me", { company: false }); }
     catch { logoutLocal(); location.hash = "#/login"; return; }
     chooseContext();
   }
-
   const key = PAGES[name] ? name : "painel";
   const page = PAGES[key];
-  document.title = `${page[0]} · Concilia IA`;
-  const content = h("div", { class: "content" }, h("p", { class: "muted" }, "Carregando…"));
-  root.replaceChildren(h("div", { class: "layout" }, sidebar(key), h("div", { class: "main" }, topbar(), content)));
+  document.title = `${pageLabel(key)} · Concilia IA`;
+  const content = h("main", { class: "content", id: "conteudo-principal", tabindex: "-1", "aria-busy": "true" },
+    h("div", { class: "loading", role: "status" },
+      h("span", { class: "loading-caption" }, icon("refresh"), "Carregando…"),
+      h("div", { class: "grid kpis", "aria-hidden": "true" }, [1,2,3,4].map(() => h("div", { class: "skeleton" }))),
+      h("div", { class: "skeleton", "aria-hidden": "true" })));
+  root.replaceChildren(h("div", { class: "layout" },
+    h("a", { class: "skip", href: "#conteudo-principal", onclick: (e) => { e.preventDefault(); content.focus(); } }, "Ir para o conteúdo"),
+    sidebar(key), h("div", { class: "mobile-scrim", "aria-hidden": "true", onclick: closeNavigation }),
+    h("div", { class: "main" }, topbar(), content)));
   loadChrome();
   if (!state.companyId && !NO_COMPANY_OK.includes(key)) {
-    content.replaceChildren(pageHead(page[0]), card(null, h("div", { class: "empty" },
-      "Nenhuma empresa disponível. ", h("a", { href: "#/empresas" }, "Cadastre uma empresa"), " para começar.")));
-    return;
+    content.replaceChildren(pageHead(pageLabel(key)), card(null, h("div", { class: "onboarding" },
+      h("div", { class: "ico tone-green" }, icon("building", 24)),
+      h("h2", {}, "Comece pela sua carteira"),
+      h("p", {}, "Nenhuma empresa disponível neste contexto. Cadastre ou selecione uma empresa para acessar os dados financeiros."),
+      h("a", { href: "#/empresas", class: "btn primary" }, "Cadastre uma empresa"))));
+    content.removeAttribute("aria-busy"); return;
   }
   try { content.replaceChildren(await page[2](params)); }
-  catch (error) { content.replaceChildren(pageHead(page[0]), card(null, h("div", { class: "empty" }, h("p", { role: "alert" }, error.message),
+  catch (error) { content.replaceChildren(pageHead(pageLabel(key)), card(null, h("div", { class: "empty" }, h("p", { role: "alert" }, error.message),
     h("button", { onclick: render }, "Tentar novamente")))); }
+  finally { content.removeAttribute("aria-busy"); }
 }
 
 function chooseContext() {
@@ -420,10 +432,14 @@ function chooseContext() {
 }
 
 function currentMembership() {
-  return (state.me.memberships || []).find((m) => m.tenant_id === state.tenantId);
+  return (state.me?.memberships || []).find((m) => m.tenant_id === state.tenantId);
 }
 const canWrite = () => ["owner", "admin", "accountant"].includes(currentMembership()?.role);
 const isAdmin = () => ["owner", "admin"].includes((currentMembership() || {}).role);
+const isOffice = () => currentMembership()?.tenant_type === "accounting_office";
+const selectedCompany = () => currentMembership()?.companies?.find((c) => c.id === state.companyId);
+const workspaceLabel = () => isOffice() ? "Escritório contábil" : "Empresa";
+const pageLabel = (key) => key === "empresas" && isOffice() ? "Carteira de clientes" : PAGES[key][0];
 const ROLE_LABEL = { owner: "Proprietário", admin: "Administrador", accountant: "Contador", user: "Usuário" };
 
 async function reloadMe() {
@@ -432,32 +448,49 @@ async function reloadMe() {
 }
 
 function brand(compact = false) {
-  return h("div", { class: compact ? "brand compact" : "brand" },
-    h("img", { src: "/app/concilia.webp", alt: compact ? "Concilia IA" : "", width: 48, height: 48 }),
-    compact ? null : h("span", {}, "Concilia ", h("strong", {}, "IA")));
+  return h("a", { class: compact ? "brand compact" : "brand", href: "#/painel", "aria-label": "Concilia IA, início" },
+    h("img", { src: "/app/concilia.webp", alt: "", width: 48, height: 48 }),
+    h("span", {}, "Concilia ", h("strong", {}, "IA")));
 }
 
 function sidebar(active) {
   const planName = h("strong", {}, state.plan ? state.plan.name : "Seu plano");
   const planInfo = h("div", { class: "small" }, state.plan ? state.plan.info : "Veja limites e uso");
+  const membership = currentMembership();
+  const groups = [
+    ["Visão geral", ["painel", ...(isOffice() ? ["empresas"] : [])]],
+    ["Operações", ["documentos", "movimentacoes", "conciliacao", "financeiro", "fiscal", "tributos"]],
+    ["Inteligência", ["assistente", "relatorios"]],
+    ["Gestão", [...(isOffice() ? [] : ["empresas"]), "configuracoes"]],
+  ];
+  const links = groups.map(([caption, keys]) => h("div", { class: "nav-group" },
+    h("p", { class: "nav-caption" }, caption), keys.map((key) =>
+      h("a", { href: "#/" + key, class: key === active ? "active" : "", "aria-current": key === active ? "page" : null },
+        icon(PAGES[key][1]), pageLabel(key)))));
   return h("nav", { class: "sidebar", id: "navigation", "aria-label": "Principal", onkeydown: (e) => {
-    if (e.key === "Escape") closeNavigation();
+    if (e.key === "Escape") { e.preventDefault(); closeNavigation(); }
+    if (e.key === "Tab" && e.currentTarget.classList.contains("open")) {
+      const items = [...e.currentTarget.querySelectorAll("a[href],button:not(:disabled)")];
+      if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items.at(-1)?.focus(); }
+      else if (!e.shiftKey && document.activeElement === items.at(-1)) { e.preventDefault(); items[0]?.focus(); }
+    }
   }, onclick: (e) => { if (e.target.closest("a")) closeNavigation(); } },
     h("button", { class: "menu-toggle", onclick: closeNavigation }, "Fechar menu"),
-    brand(),
-    h("div", { class: "nav" }, Object.entries(PAGES).map(([key, [label, ico]]) =>
-      h("a", { href: "#/" + key, class: key === active ? "active" : "" }, icon(ico), label))),
-    h("div", { class: "plan-card", id: "plan-card" }, planName, planInfo,
-      h("button", { class: "primary small", onclick: () => { location.hash = "#/configuracoes?aba=plano"; } }, "Ver planos")));
+    brand(), h("div", { class: "workspace-id" }, h("div", { class: "workspace-icon" }, icon(isOffice() ? "users" : "building")),
+      h("div", { class: "grow" }, h("small", {}, workspaceLabel()), h("strong", { title: membership?.tenant_name }, membership?.tenant_name || "Organização"))),
+    h("div", { class: "nav" }, links, h("div", { class: "nav-group" }, h("p", { class: "nav-caption" }, "Desenvolvedores"),
+      h("a", { href: "/app/developers/" }, icon("code"), "API Playground"))),
+    h("div", { class: "sidebar-footer" }, h("div", { class: "plan-card", id: "plan-card" }, planName, planInfo,
+      h("button", { class: "small", onclick: () => { location.hash = "#/configuracoes?aba=plano"; } }, "Ver planos"))));
 }
 
 function closeNavigation() {
   const nav = document.querySelector(".sidebar.open");
   if (!nav) return;
   nav.classList.remove("open");
+  document.querySelector(".mobile-scrim")?.classList.remove("open");
   const trigger = document.querySelector(".topbar .menu-toggle");
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.focus();
+  trigger.setAttribute("aria-expanded", "false"); trigger.focus();
 }
 
 function topbar() {
@@ -470,11 +503,11 @@ function topbar() {
   } }, icon("search"), search);
 
   const tenantSelect = memberships.length > 1 ? h("select", { "aria-label": "Organização", onchange: (e) => {
-    state.tenantId = e.target.value; state.companyId = null; state.plan = undefined; state.notifications = null; chooseContext(); render();
+    state.tenantId = e.target.value; state.companyId = null; state.conversationId = null; state.plan = undefined; state.notifications = null; chooseContext(); render();
   } }, memberships.map((m) => h("option", { value: m.tenant_id, selected: m.tenant_id === state.tenantId }, m.tenant_name))) : null;
   const companies = membership ? membership.companies : [];
   const companySelect = companies.length ? h("select", { "aria-label": "Empresa", onchange: (e) => {
-    state.companyId = e.target.value; state.notifications = null; localStorage.setItem("company_id", state.companyId);
+    state.companyId = e.target.value; state.conversationId = null; state.notifications = null; localStorage.setItem("company_id", state.companyId);
     if (route().name === "conciliacao" && route().params.has("id")) location.hash = "#/conciliacao";
     else render();
   } }, companies.map((c) => h("option", { value: c.id, selected: c.id === state.companyId }, c.trade_name || c.legal_name))) : null;
@@ -489,10 +522,11 @@ function topbar() {
       const nav = document.getElementById("navigation");
       if (nav.classList.contains("open")) return closeNavigation();
       nav.classList.add("open");
+      document.querySelector(".mobile-scrim")?.classList.add("open");
       menuButton.setAttribute("aria-expanded", "true");
       nav.querySelector("button").focus();
     } }, icon("menu"));
-  return h("header", { class: "topbar" }, brand(true), menuButton, searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
+  return h("header", { class: "topbar" }, brand(true), menuButton, h("div", { class: "context-title" }, h("small", {}, isOffice() ? "Cliente selecionado" : "Empresa selecionada"), h("strong", { title: selectedCompany()?.legal_name }, selectedCompany()?.trade_name || selectedCompany()?.legal_name || "Sem empresa")), searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
     h("div", { class: "user" }, h("div", { class: "avatar" }, initials(state.me.full_name)),
       h("div", { class: "user-info" }, h("div", { class: "name" }, state.me.full_name),
         h("div", { class: "role" }, membership ? ROLE_LABEL[membership.role] || membership.role : ""))),
@@ -558,14 +592,17 @@ window.addEventListener("DOMContentLoaded", render);
 
 function authCard(title, subtitle, form, links) {
   return h("div", { class: "auth" },
-    h("div", { class: "auth-brand" },
+    h("aside", { class: "auth-brand" },
       brand(),
-      h("div", {}, h("h1", {}, "Conciliação financeira e fiscal com inteligência artificial"),
-        h("p", {}, "Extratos, contabilidade, notas fiscais e CBS em um só lugar, com conferência automática e trilha de auditoria."),
-        h("ul", {}, ["Conciliação bancária automática com revisão assistida", "Cruzamento de notas fiscais, financeiro e tributos",
-          "Assistente que responde com os dados da sua empresa"].map((t) => h("li", {}, icon("check"), t)))),
-      h("p", { class: "small" }, "Seus dados ficam isolados por organização e as credenciais são cifradas.")),
-    h("div", { class: "auth-form" }, h("div", { class: "box" }, h("h1", {}, title),
+      h("div", {}, h("h2", {}, "Concilie cada centavo. ", h("em", {}, "Decida com confiança.")),
+        h("p", {}, "Controle financeiro e fiscal para empresas e escritórios contábeis. Do extrato à conciliação, em um único ambiente."),
+        h("div", { class: "auth-flow", "aria-label": "Extratos e contabilidade passam pela conferência e conciliação" },
+          h("div", { class: "flow-node" }, icon("file"), "Documentos"), h("div", { class: "flow-link", "aria-hidden": "true" }),
+          h("div", { class: "flow-node" }, icon("swap"), "Conferência"), h("div", { class: "flow-link", "aria-hidden": "true" }),
+          h("div", { class: "flow-node" }, icon("check"), "Conciliação")),
+        h("ul", {}, ["Conciliação bancária com revisão assistida", "Financeiro, notas fiscais e tributos", "Assistente com os dados da empresa"].map((t) => h("li", {}, icon("check"), t)))),
+      h("p", { class: "auth-foot" }, icon("lock"), "Dados isolados por organização. Credenciais cifradas.")),
+    h("main", { class: "auth-form" }, h("div", { class: "box" }, h("h1", {}, title),
       h("p", { class: "muted" }, subtitle), form, h("p", { class: "small center" }, links))));
 }
 
@@ -576,10 +613,10 @@ function submitter(handler) {
     if (button?.disabled) return;
     const dismiss = event.target.closest("dialog")?.querySelectorAll("button[type=button]") || [];
     for (const b of dismiss) b.disabled = true;
-    if (button) button.disabled = true;
+    if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
     try { await handler(formValues(event.target), event.target); }
     catch (error) { toast(error.message, true); throw error; }
-    finally { if (button) button.disabled = false; for (const b of dismiss) b.disabled = false; }
+    finally { if (button) { button.disabled = false; button.removeAttribute("aria-busy"); } for (const b of dismiss) b.disabled = false; }
   };
 }
 // Variante que não propaga o erro (formulários fora de modal).
@@ -597,6 +634,7 @@ function pageLogin() {
 }
 
 function pageRegister() {
+  const profile = h("div", { class: "profile-choice", role: "status" }, h("strong", {}, "Escritório de contabilidade"), "Cadastre clientes e acompanhe cada empresa em um contexto separado.");
   const companyFields = h("div", { hidden: true },
     field("Razão social", h("input", { name: "company_legal_name", disabled: true })),
     field("CNPJ", h("input", { name: "company_cnpj", disabled: true })));
@@ -611,13 +649,14 @@ function pageRegister() {
     field("Organização", h("input", { name: "tenant_name", required: true, placeholder: "Ex. Aurora Tech" }),
       "Nome da empresa ou do escritório que vai usar o sistema. Um escritório pode cadastrar clientes depois."),
     field("Tipo", h("select", { name: "tenant_type", onchange: (e) => { companyFields.hidden = e.target.value !== "direct_company";
+      profile.replaceChildren(h("strong", {}, companyFields.hidden ? "Escritório de contabilidade" : "Empresa"), companyFields.hidden ? "Cadastre clientes e acompanhe cada empresa em um contexto separado." : "Acompanhe os documentos, o caixa e as conciliações da sua empresa.");
       for (const input of companyFields.querySelectorAll("input")) {
         input.required = !companyFields.hidden;
         input.disabled = companyFields.hidden;
       } } },
       h("option", { value: "accounting_office" }, "Escritório de contabilidade"),
       h("option", { value: "direct_company" }, "Empresa"))),
-    companyFields,
+    profile, companyFields,
     h("button", { class: "primary", type: "submit" }, "Criar conta e iniciar teste grátis")),
     [h("a", { href: "#/login" }, "Já tenho conta")]);
 }
@@ -663,13 +702,17 @@ async function pageDashboard() {
   const pending = Math.max(0, r.pending - divergent);
 
   const alerts = notificationsFrom(d);
-  const quick = [["upload", "Enviar documento", "#/documentos"], ["play", "Executar conciliação", "#/conciliacao?executar=1"],
+  const quick = [...(isOffice() ? [["building", "Carteira de clientes", "#/empresas"]] : []), ["upload", "Enviar documento", "#/documentos"], ["play", "Executar conciliação", "#/conciliacao?executar=1"],
     ["sparkles", "Perguntar à IA", "#/assistente"], ["download", "Gerar relatório", "#/relatorios"]];
 
   return h("div", {},
-    pageHead("Dashboard", "Visão geral da conciliação, do caixa e das pendências da empresa.",
+    pageHead("Dashboard", isOffice() ? "Acompanhe a conciliação, o caixa e as pendências do cliente selecionado." : "Visão geral da conciliação, do caixa e das pendências da empresa.",
       h("button", { onclick: () => { location.hash = "#/relatorios"; } }, icon("download"), "Exportar"),
       h("button", { class: "primary", onclick: () => { location.hash = "#/conciliacao?executar=1"; } }, icon("play"), "Executar conciliação")),
+    h("section", { class: "dashboard-intro", "aria-label": "Contexto financeiro atual" },
+      h("div", { class: "intro-main" }, h("div", { class: "intro-label" }, icon(isOffice() ? "users" : "building"), isOffice() ? "Ambiente contábil" : "Ambiente empresarial"),
+        h("h2", {}, selectedCompany()?.trade_name || selectedCompany()?.legal_name || "Empresa"), h("p", {}, isOffice() ? "Os indicadores abaixo pertencem exclusivamente ao cliente selecionado." : "Seus indicadores, conciliações e pendências em um único lugar.")),
+      isOffice() ? h("div", { class: "context-count" }, h("b", {}, num(currentMembership()?.companies?.length)), h("span", { class: "small muted" }, "empresas acessíveis"), h("a", { href: "#/empresas" }, "Ver carteira de clientes")) : h("a", { class: "btn", href: "#/documentos" }, icon("file"), "Ver documentos")),
     h("div", { class: "grid kpis" },
       kpi("arrowUp", "green", "Entradas do mês", brl(cur.inflow), trendLine(cur.inflow, prev.inflow)),
       kpi("arrowDown", "red", "Saídas do mês", brl(cur.outflow), trendLine(cur.outflow, prev.outflow, true)),
@@ -827,14 +870,14 @@ async function pageDocuments(params) {
     });
   }
 
-  const zone = h("div", { class: "dropzone", tabindex: 0, role: "button",
-    onclick: () => fileInput.click(), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } },
+  const zone = h("div", { class: "dropzone", tabindex: 0, role: "button", "aria-label": "Selecionar arquivos para envio",
+    onclick: () => { if (!busy) fileInput.click(); }, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!busy) fileInput.click(); } },
     ondragover: (e) => { e.preventDefault(); zone.classList.add("over"); },
     ondragleave: () => zone.classList.remove("over"),
     ondrop: (e) => { e.preventDefault(); zone.classList.remove("over"); addFiles(e.dataTransfer.files); } },
     h("div", { class: "ico tone-blue" }, icon("upload", 26)),
     h("h3", {}, "Arraste e solte os arquivos aqui"),
-    h("p", { class: "muted" }, "ou ", h("a", {}, "clique para selecionar")),
+    h("p", { class: "muted" }, "ou ", h("strong", {}, "clique para selecionar")),
     h("p", { class: "small muted" }, "CSV, OFX, XLSX, XLS, PDF, XML, JPG e PNG"));
 
   const counts = documents.reduce((acc, d) => { acc[d.status] = (acc[d.status] || 0) + 1; return acc; }, {});
@@ -1460,18 +1503,18 @@ async function pageCompanies() {
       }
       const company = await api("/companies/", { method: "POST", body: data, company: false });
       await reloadMe();
-      state.tenantId = company.tenant_id; state.companyId = company.id; state.notifications = null; chooseContext();
+      state.tenantId = company.tenant_id; state.companyId = company.id; state.conversationId = null; state.notifications = null; chooseContext();
       toast("Empresa cadastrada."); render();
     } });
 
   const select = (c) => () => {
-    state.tenantId = c.tenant_id; state.companyId = c.id; state.notifications = null; state.plan = undefined;
+    state.tenantId = c.tenant_id; state.companyId = c.id; state.conversationId = null; state.notifications = null; state.plan = undefined;
     localStorage.setItem("tenant_id", c.tenant_id); localStorage.setItem("company_id", c.id);
     location.hash = "#/painel";
   };
   const active = companies.filter((c) => c.is_active).length;
   return h("div", {},
-    pageHead("Gestão de empresas", "Empresas atendidas pela organização.",
+    pageHead(isOffice() ? "Carteira de clientes" : "Gestão de empresas", isOffice() ? "Selecione e gerencie as empresas atendidas pelas suas organizações." : "Empresas vinculadas às suas organizações.",
       adminTenants.length ? h("button", { class: "primary", onclick: () => companyDialog(null) }, icon("plus"), "Nova Empresa") : null),
     h("div", { class: "grid kpis" },
       kpi("building", "blue", "Empresas", num(companies.length)),
