@@ -1,10 +1,10 @@
-# ConciliAI — Agente de Conciliação Financeira e Fiscal com IA
+# Concilia IA — Plataforma de Conciliação Financeira e Fiscal
 
 SaaS multiempresa para **conciliação bancária, financeira e fiscal** voltado a escritórios de contabilidade e empresas. Lê extratos, relatórios contábeis e notas fiscais, concilia automaticamente com regras determinísticas e inteligência artificial, consulta a CBS na Receita Federal e deixa cada decisão registrada para revisão humana e auditoria.
 
-O projeto entrega a API (FastAPI + PostgreSQL), a interface web, um worker de automações e toda a parte comercial: planos, teste grátis e limites de uso.
+O projeto entrega a API (FastAPI + PostgreSQL), uma interface web responsiva para clientes, um portal de desenvolvedores com sandbox, um worker de automações e a gestão comercial de planos, teste grátis e limites de uso.
 
-![Dashboard](docs/imagens/dashboard.webp)
+![Dashboard empresarial com dados fictícios](docs/imagens/dashboard.webp)
 
 ---
 
@@ -41,25 +41,42 @@ O projeto entrega a API (FastAPI + PostgreSQL), a interface web, um worker de au
 | **9. Gestão multiempresa** | Organizações com várias empresas; perfis proprietário, administrador, contador e usuário (somente leitura); acesso por empresa; convites por e-mail; histórico de auditoria. |
 | **10. Segurança** | JWT com refresh rotativo, encerramento de sessões, Row-Level Security no PostgreSQL, rate limiting, logs estruturados, backups cifrados. |
 | **Comercialização** | Planos (Essencial, Profissional, Escritório Contábil e Enterprise), teste grátis, limites de uso, troca e cancelamento de plano e webhook de pagamento assinado. |
-| **Interface web** | Aplicação de página única em `/app`, sem dependências externas, responsiva (com menu no celular) e compatível com uma CSP estrita. |
+| **Interface web** | SPA em `/app/`, sem dependências externas, com identidade institucional escura, contexto explícito de organização/empresa, menu móvel, microinterações e CSP estrita. |
+| **Portal de desenvolvedores** | `/app/developers/`: sandbox de conciliação em centavos, editor JSON, comparação visual, cenários HTTP simulados, busca rápida e exemplos em cURL, Node/TS, Python e PHP. Não usa dados ou credenciais reais. |
 
 ---
 
 ## Telas
 
-A interface fica em `/app/` e é servida pela própria API.
+A interface é servida pela própria API em `/app/`. Empresas, escritórios e desenvolvedores compartilham a mesma identidade visual: fundo escuro `#090B10`, superfícies `#11151F`, verde-esmeralda `#10B981` para ações e confirmação, âmbar para revisão e vermelho para falhas. A marca original azul-violeta da Concilia IA continua no canto superior esquerdo.
 
-| | |
+| Público | Experiência |
 |---|---|
-| **Login e cadastro** — teste grátis já na criação da conta ![Login](docs/imagens/login.webp) | **Dashboard** — entradas e saídas do mês, taxa de conciliação, fluxo financeiro, alertas e ações rápidas ![Dashboard](docs/imagens/dashboard.webp) |
-| **Documentos** — arrastar e soltar, processamento automático e conferência ![Documentos](docs/imagens/documentos.webp) | **Movimentações** — filtros por período, origem, tipo, situação e busca ![Movimentações](docs/imagens/movimentacoes.webp) |
-| **Conciliação** — abas Todas, Conciliadas, Pendentes e Divergências, com aprovação e rejeição ![Conciliação](docs/imagens/conciliacao.webp) | **Receita Federal** — status da conexão, débitos, créditos, pagamentos e guias de CBS ![Receita Federal](docs/imagens/receita-federal.webp) |
-| **Assistente IA** — conversa com sugestões de perguntas ![Assistente](docs/imagens/assistente.webp) | **Relatórios** — indicadores, gráfico mensal e exportação em PDF e Excel ![Relatórios](docs/imagens/relatorios.webp) |
-| **Empresas** — cadastro, seleção e desativação ![Empresas](docs/imagens/empresas.webp) | **Configurações** — integrações, usuários, segurança e plano ![Plano](docs/imagens/plano.webp) |
+| **Empresas** | Dashboard da empresa selecionada, movimentações, conciliação bancária e fiscal, contas a pagar/receber, documentos, relatórios e assistente. |
+| **Escritórios contábeis** | Carteira de clientes em destaque, seleção do cliente e número de empresas acessíveis. Os indicadores pertencem à empresa selecionada, não à carteira consolidada. |
+| **Desenvolvedores** | Área separada para experimentar contratos de exemplo, erros, respostas JSON e snippets no sandbox. |
 
-Também há as telas de **Contas a pagar e receber** e de **Conciliação fiscal**. No celular, o menu lateral abre pelo botão no topo:
+### Interface do cliente
 
-<img src="docs/imagens/celular.webp" alt="Versão para celular" width="280">
+| Login | Dashboard empresarial |
+|---|---|
+| ![Login Concilia IA](docs/imagens/login.webp) | ![Painel financeiro empresarial](docs/imagens/dashboard.webp) |
+| **Documentos** — seleção, upload, revisão e processamento | **Conciliação bancária** — resultados e revisão |
+| ![Tela de documentos](docs/imagens/documentos.webp) | ![Tela de conciliação](docs/imagens/conciliacao.webp) |
+
+### Escritórios contábeis
+
+![Dashboard de escritório contábil com carteira de clientes](docs/imagens/dashboard-escritorio.webp)
+
+### Portal de desenvolvedores
+
+![Portal de desenvolvedores Concilia IA, sandbox](docs/imagens/desenvolvedores.webp)
+
+### Versão móvel
+
+<img src="docs/imagens/celular.webp" alt="Dashboard empresarial em um celular" width="300">
+
+As capturas foram feitas em ambiente local com dados fictícios. Todas as telas operacionais compartilham o design system; o menu lateral abre no celular e a interface respeita a preferência de movimento reduzido. A taxa mensal de conciliação e a fila de revisão possuem recortes diferentes na API atual e não devem ser interpretadas como o mesmo indicador.
 
 ---
 
@@ -69,7 +86,7 @@ Também há as telas de **Contas a pagar e receber** e de **Conciliação fiscal
 |---|---|
 | API | Python 3.13, FastAPI, Pydantic v2 |
 | Banco | PostgreSQL 16, SQLAlchemy 2, Alembic, Row-Level Security por organização |
-| Interface | HTML, CSS e JavaScript puro (sem build), gráficos em SVG |
+| Interface | HTML, CSS e JavaScript puro (sem build), design tokens compartilhados, gráficos em SVG e portal de desenvolvedores estático |
 | IA (opcional) | API da OpenAI para conciliação assistida, leitura de imagens e assistente |
 | Documentos | openpyxl, xlrd, pypdf, Pillow e defusedxml (XML seguro); relatórios com fpdf2 e openpyxl |
 | Execução | Docker (imagem sem root), worker de automações, GitHub Actions |
@@ -91,11 +108,16 @@ app/
 │   ├── agent/              # assistente (LLM com ferramentas ou motor de regras)
 │   ├── reports/            # painel e relatórios PDF/Excel
 │   └── billing.py          # planos, limites e assinatura
-├── web/                    # interface: index.html, styles.css, app.js
+├── web/                    # interface do cliente
+│   ├── index.html / app.js  # aplicação, rotas e componentes
+│   ├── theme.css            # tokens do design system compartilhado
+│   ├── styles.css           # layout, componentes e responsividade
+│   ├── concilia.webp        # marca da plataforma
+│   └── developers/          # playground sandbox: HTML, CSS e módulos JS
 └── worker.py               # automações agendadas
 migrations/                 # Alembic
 scripts/                    # usuário restrito do banco, backup e restauração
-tests/                      # testes unitários e de integração (PostgreSQL real)
+tests/                      # testes unitários, integração (PostgreSQL real) e navegador
 ```
 
 O isolamento entre clientes acontece em duas camadas: na aplicação, cada consulta é filtrada pela empresa autorizada; no banco, políticas de **Row-Level Security** usam `app.tenant_id` da sessão. Mesmo um erro de filtro na aplicação não expõe dados de outra organização.
@@ -151,15 +173,31 @@ Inicie a API:
 uvicorn app.main:app --reload
 ```
 
-- Interface: http://127.0.0.1:8000/app/ (clique em **Criar conta**)
-- Documentação interativa da API: http://127.0.0.1:8000/docs (desligada em produção por padrão)
+- Interface de empresas e escritórios: [http://127.0.0.1:8000/app/](http://127.0.0.1:8000/app/) (clique em **Criar conta**).
+- Portal para desenvolvedores: [http://127.0.0.1:8000/app/developers/](http://127.0.0.1:8000/app/developers/) (sandbox, sem autenticação ou chamadas financeiras reais).
+- OpenAPI/Swagger da API real: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) (desligada em produção por padrão).
+- Verificação de disponibilidade: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health).
 
 > A aplicação **precisa** conectar com o usuário restrito (`DATABASE_URL`). Com o usuário dono ou com um superusuário, o PostgreSQL ignora o Row-Level Security; os testes de integração se recusam a rodar nessa situação.
+
+### Windows (PowerShell)
+
+No PowerShell, depois de clonar o projeto, use `Copy-Item .env.example .env` e, para criar e ativar o ambiente virtual:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+docker compose up -d
+alembic upgrade head
+```
+
+Preencha o `.env` antes de aplicar as migrations. Defina `$env:APP_DB_PASSWORD` e `$env:MIGRATION_DATABASE_URL` com os valores locais antes de executar `python scripts/create_app_db_user.py`. Depois inicie `uvicorn app.main:app --reload`. Abra `http://127.0.0.1:8000/app/` no navegador.
 
 ### Primeiro uso
 
 1. Crie a conta escolhendo **Escritório de contabilidade** ou **Empresa**. O teste grátis começa na hora.
-2. Em **Empresas**, cadastre as empresas atendidas.
+2. **Empresa:** informe a razão social e o CNPJ no cadastro; o painel dessa empresa fica disponível após o login. **Escritório:** use **Carteira de clientes** para cadastrar e selecionar as empresas atendidas.
 3. Em **Documentos**, envie o extrato bancário e o relatório da contabilidade.
 4. Em **Conciliação**, clique em **Executar Conciliação** e revise as abas Pendentes e Divergências.
 5. Em **Configurações › Integrações**, conecte a Receita Federal, o Open Finance e os provedores de notas. O **modo demonstração** gera dados fictícios para testar sem credenciais reais.
@@ -253,7 +291,7 @@ As rotas e os campos do conector da Receita seguem o modelo de serviços da Apur
 
 ## API
 
-Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empresa exigem também `X-Company-Id`. A documentação completa, com esquemas e exemplos, fica em `/docs`.
+Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empresa exigem também `X-Company-Id`. A documentação dos contratos reais, com esquemas e exemplos, fica em `/docs` quando habilitada. Os endpoints abaixo pertencem ao backend de produção; não confundir com o sandbox didático.
 
 | Grupo | Rotas principais |
 |---|---|
@@ -268,6 +306,12 @@ Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empr
 | Assistente | `/ai-agent/ask`, `/ai-agent/capabilities`, `/ai-agent/conversations` |
 | Painel e relatórios | `/dashboard`, `/reports`, `/reports/{tipo}?format=json\|pdf\|xlsx` |
 | Assinatura | `/billing/plans`, `/billing/tenants/{id}/subscription` (consulta, troca, cancelamento, retomada e cartão), `/billing/stripe/webhook`, `/billing/webhook` |
+
+### Portal de desenvolvedores (sandbox)
+
+Acesse `/app/developers/` pelo menu **API Playground** ou diretamente. O playground funciona no navegador, sem enviar requisições financeiras. Ele trabalha com dados fictícios de PIX, cartão e boleto em centavos inteiros, sinaliza divergências de MDR, valor e data, e oferece cenários 200/206/401/422, JSON, visão visual, simulação de webhook, auditoria de saldo e snippets reativos em quatro linguagens. Use Ctrl/Cmd + K para buscar endpoints e eventos.
+
+Os endpoints demonstrativos `/v1/reconciliations/batches`, `/v1/reconciliations/{batch_id}/discrepancies`, `/v1/webhooks/simulate` e `/v1/accounts/balances/audit` **não são rotas implementadas do backend atual**. A resposta 206 é um cenário didático (não uma recomendação de contrato HTTP). Nenhuma chave de produção deve ser inserida no navegador. O transporte HTTP em `app/web/developers/transport.js` permanece inativo; para ligar ao backend, confirme os contratos reais, autorize a sessão/empresa no servidor e adapte as respostas por um proxy autenticado.
 
 ### Assinaturas com Stripe
 
@@ -285,7 +329,7 @@ Referências. [Webhooks de assinaturas](https://docs.stripe.com/billing/subscrip
 
 ## Testes e CI
 
-São 408 testes. Para rodar todos:
+Para executar a suíte Python:
 
 ```bash
 python -m pytest
@@ -307,6 +351,18 @@ python -m pytest tests/integration
 - O schema é recriado **somente pelas migrations** a cada execução e os testes rodam com o usuário restrito, então o Row-Level Security vale em toda a suíte.
 - Cada teste roda numa transação desfeita ao final; os arquivos vão para um diretório temporário.
 - Nenhum teste chama a OpenAI ou APIs externas: as integrações usam `httpx.MockTransport`.
+
+### Testes da interface e do portal
+
+Em um servidor **descartável local**, na porta 8011, com PostgreSQL próprio, migrations aplicadas e dados fictícios, execute com Node.js 18+:
+
+```bash
+node tests/browser/developers-engine.cjs
+node tests/browser/identity.cjs
+node tests/browser/ux.cjs
+```
+
+Os testes de navegador exigem Playwright e Chrome/Chromium. O motor sandbox possui 16 testes, a identidade visual cobre os dois perfis e as larguras de 320/375/768/1440 px, e o roteiro de regressão percorre os fluxos de documentos, conciliação e financeiro com 30 verificações de layout. Veja [auditoria de UX](docs/auditoria-ux.md) e [identidade visual](docs/identidade-visual.md) para configuração detalhada. Não use uma base de produção.
 
 A [CI](.github/workflows/ci.yml) aplica as migrations num banco vazio, cria o usuário restrito, verifica com `alembic check` que modelos e migrations estão sincronizados, roda a suíte com RLS, audita as dependências com `pip-audit` e faz o build da imagem, conferindo que ela não roda como root.
 
@@ -369,6 +425,8 @@ scripts/restore.sh /caminho/dos/backups/20261208T030000Z --confirm
 
 ## Documentação complementar
 
+- [Identidade visual e portal de desenvolvedores](docs/identidade-visual.md): design system, integração, testes e limites do sandbox.
+- [Auditoria UX](docs/auditoria-ux.md): fluxos operacionais e testes de navegador.
 - [docs/PERMISSOES.md](docs/PERMISSOES.md): perfis, isolamento e auditoria.
 - [docs/AUDITORIA_E_ROADMAP.md](docs/AUDITORIA_E_ROADMAP.md): histórico da auditoria técnica e da evolução do projeto.
 - `requirements.in` lista as dependências diretas, `requirements.txt` é o lock gerado em ambiente limpo e `requirements-dev.txt` acrescenta as ferramentas de teste.
