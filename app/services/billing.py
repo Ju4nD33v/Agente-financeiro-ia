@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import (
     AIUsageLog,
+    AuditLog,
     Company,
     Document,
     Integration,
@@ -92,6 +93,13 @@ def usage(db: Session, tenant_id: uuid.UUID) -> dict[str, int]:
     """Consumo atual. Documentos e IA dependem do tenant na sessao (RLS)."""
 
     since = month_start()
+    # A retirada do arquivo não devolve a cota. UNION evita contar o mesmo envio duas vezes.
+    uploads = select(Document.id).where(
+        Document.tenant_id == tenant_id, Document.created_at >= since
+    ).union(select(AuditLog.entity_id).where(
+        AuditLog.tenant_id == tenant_id, AuditLog.created_at >= since,
+        AuditLog.action == "document.uploaded", AuditLog.entity_id.is_not(None),
+    )).subquery()
     return {
         "companies": db.scalar(
             select(func.count(Company.id)).where(
@@ -101,11 +109,7 @@ def usage(db: Session, tenant_id: uuid.UUID) -> dict[str, int]:
         "users": db.scalar(
             select(func.count(Membership.id)).where(Membership.tenant_id == tenant_id)
         ) or 0,
-        "documents_per_month": db.scalar(
-            select(func.count(Document.id)).where(
-                Document.tenant_id == tenant_id, Document.created_at >= since
-            )
-        ) or 0,
+        "documents_per_month": db.scalar(select(func.count()).select_from(uploads)) or 0,
         "ai_requests_per_month": db.scalar(
             select(func.count(AIUsageLog.id)).where(
                 AIUsageLog.tenant_id == tenant_id,

@@ -786,6 +786,15 @@ class FinancialEntryUpdateIn(BaseModel):
     category: str | None = Field(default=None, max_length=80)
     notes: str | None = Field(default=None, max_length=1000)
 
+    @field_validator("description", "amount", "due_date")
+    @classmethod
+    def required_when_sent(cls, value):
+        if value is None:
+            raise ValueError("Este campo não pode ser nulo.")
+        if isinstance(value, str) and len(value.strip()) < 2:
+            raise ValueError("Informe uma descrição com pelo menos dois caracteres.")
+        return value
+
 
 class FinancialEntryOut(BaseModel):
     id: UUID

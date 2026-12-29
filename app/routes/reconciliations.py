@@ -145,6 +145,13 @@ def list_open_items(
     ]
 
 
+def _has_items():
+    # Uma revisão substituída pelo vínculo manual permanece no histórico de auditoria.
+    return select(ReconciliationMatchItem.id).where(
+        ReconciliationMatchItem.match_id == ReconciliationMatch.id
+    ).exists()
+
+
 def _summaries(db: Session, reconciliations) -> list[dict]:
     ids = [r.id for r in reconciliations]
     counts = {r_id: {} for r_id in ids}
@@ -156,7 +163,7 @@ def _summaries(db: Session, reconciliations) -> list[dict]:
                 ReconciliationMatch.status,
                 func.count(),
             )
-            .where(ReconciliationMatch.reconciliation_id.in_(ids))
+            .where(ReconciliationMatch.reconciliation_id.in_(ids), _has_items())
             .group_by(ReconciliationMatch.reconciliation_id, ReconciliationMatch.status)
         ).all()
 
@@ -280,7 +287,7 @@ def list_reconciliation_matches(
         )
 
     matches_query = db.query(ReconciliationMatch).filter(
-        ReconciliationMatch.reconciliation_id == reconciliation_id
+        ReconciliationMatch.reconciliation_id == reconciliation_id, _has_items()
     )
 
     if status:

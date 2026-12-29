@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import uuid
 from datetime import date, datetime, timezone
 from urllib.parse import quote
@@ -25,10 +26,17 @@ from app.models import (
     DocumentProcessingRun,
     DocumentSource,
     DocumentStatus,
+    FinancialEntry,
+    FinancialSettlement,
+    FiscalDocument,
+    FiscalFinding,
+    MembershipRole,
+    Reconciliation,
+    ReconciliationMatchItem,
     ProcessingRunStatus,
     Transaction,
 )
-from app.permissions import CompanyAccess, company_member, company_viewer
+from app.permissions import CompanyAccess, company_member, company_viewer, require_company_access
 from app.schemas import ExtractionConfirmIn, ExtractionOut, ProcessingRunOut
 from app.services.billing import check_quota, require_subscription
 from app.services.document_processor import service as processor
@@ -222,6 +230,55 @@ async def upload_document(
         raise HTTPException(status_code=500, detail="Erro ao registrar documento.")
 
     return _document_out(document, include_hash=True)
+
+
+@router.delete("/{document_id}", status_code=204)
+def remove_document(
+    document_id: uuid.UUID,
+    access: CompanyAccess = Depends(require_company_access(MembershipRole.admin)),
+    db: Session = Depends(get_db),
+):
+    """Retira uma importação avulsa sem excluir registros financeiros vinculados."""
+    document = _get_document(db, access, document_id, lock=True)
+    if document.integration_id or document.status == DocumentStatus.processing:
+        raise HTTPException(409, "Não é possível retirar arquivos de integrações ou em processamento.")
+
+    # Bloqueia os lançamentos enquanto verifica os vínculos, inclusive FKs com CASCADE.
+    tx = select(Transaction.id).where(Transaction.document_id == document_id)
+    db.execute(tx.order_by(Transaction.id).with_for_update()).all()
+    links = (
+        select(Reconciliation.id).where(
+            (Reconciliation.bank_document_id == document_id) | (Reconciliation.accounting_document_id == document_id)
+        ),
+        select(FiscalDocument.id).where(FiscalDocument.document_id == document_id),
+        select(FinancialEntry.id).where(FinancialEntry.source_document_id == document_id),
+        select(FinancialSettlement.id).where(FinancialSettlement.transaction_id.in_(tx)),
+        select(FiscalFinding.id).where(FiscalFinding.transaction_id.in_(tx)),
+        select(ReconciliationMatchItem.match_id).where(ReconciliationMatchItem.transaction_id.in_(tx)),
+    )
+    if any(db.scalar(select(query.exists())) for query in links):
+        raise HTTPException(409, "Documento vinculado a conciliação, baixa ou registro financeiro ou fiscal. O histórico foi mantido.")
+
+    key = document.storage_path
+    record_event(
+        db, action="document.removed", actor_user_id=access.user.id,
+        tenant_id=access.company.tenant_id, company_id=access.company_id,
+        entity_type="document", entity_id=document_id,
+        details={"file_hash": document.file_hash, "source": document.source},
+    )
+    db.delete(document)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "O documento possui vínculos e não pode ser retirado.")
+    # Só exclui o arquivo após a confirmação do banco.
+    try:
+        storage.delete(key)
+    except (OSError, ValueError):
+        logging.getLogger(__name__).exception("Falha ao remover o arquivo privado de %s", document_id)
+        return Response(status_code=202)
+    return Response(status_code=204)
 
 
 @router.get("/")

@@ -318,3 +318,43 @@ def test_cannot_process_document_of_another_company(client, factory):
     )
 
     assert response.status_code == 404
+
+
+def test_remove_import_preserves_usage_and_allows_new_upload(client, factory, db):
+    from app.services.billing import usage
+
+    account = factory.account()
+    doc = upload_and_process(client, account, ROWS)
+    key = db.get(Document, uuid.UUID(doc)).storage_path
+    path = "/documents/" + doc
+    assert client.delete(path, headers=factory.account().company_headers()).status_code == 404
+    assert client.delete(path, headers=account.company_headers()).status_code == 204
+    assert usage(db, account.tenant.id)["documents_per_month"] == 1
+    assert client.get(path, headers=account.company_headers()).status_code == 404
+    assert client.get("/transactions/", headers=account.company_headers()).json() == []
+    with pytest.raises(FileNotFoundError):
+        documents_routes.storage.read(key)
+    assert upload(client, account, csv_bytes(ROWS)).status_code == 201
+    assert usage(db, account.tenant.id)["documents_per_month"] == 2
+
+
+def test_accountant_cannot_remove_document(client, factory):
+    account = factory.account(role="accountant")
+    response = upload(client, account, csv_bytes(ROWS))
+    assert response.status_code == 201
+    path = "/documents/" + response.json()["id"]
+    assert client.delete(path, headers=account.company_headers()).status_code == 403
+    assert client.get(path, headers=account.company_headers()).status_code == 200
+
+
+def test_cannot_remove_reconciled_file(client, factory):
+    account = factory.account()
+    bank = upload_and_process(client, account, ROWS)
+    ledger = upload_and_process(client, account, ROWS[:1], source="accounting")
+    response = client.post("/reconciliations/", headers=account.company_headers(),
+                           json={"bank_document_id": bank, "accounting_document_id": ledger})
+    assert response.status_code in (200, 201)
+    for doc in [bank, ledger]:
+        path = "/documents/" + doc
+        assert client.delete(path, headers=account.company_headers()).status_code == 409
+        assert client.get(path + "/download", headers=account.company_headers()).status_code == 200
