@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policymap [
+<!ELEMENT policymap (policy)*>
+<!ATTLIST policymap xmlns CDATA #FIXED ''>
+<!ELEMENT policy EMPTY>
+<!ATTLIST policy xmlns CDATA #FIXED '' domain NMTOKEN #REQUIRED name NMTOKEN #IMPLIED pattern CDATA #IMPLIED rights NMTOKEN #IMPLIED value CDATA #IMPLIED>
+]>
+<!-- Processo de validacao: sem rede/delegates, arquivos indiretos ou escrita de imagens. -->
+<policymap>
+  <policy domain="delegate" rights="none" pattern="*" />
+  <policy domain="filter" rights="none" pattern="*" />
+  <policy domain="path" rights="none" pattern="@*" />
+  <policy domain="coder" rights="none" pattern="*" />
+  <policy domain="coder" rights="read" pattern="{JPEG,PNG}" />
+  <policy domain="coder" rights="write" pattern="INFO" />
+  <policy domain="resource" name="memory" value="512MiB" />
+  <policy domain="resource" name="map" value="0" />
+  <policy domain="resource" name="disk" value="0" />
+  <policy domain="resource" name="thread" value="1" />
+  <policy domain="resource" name="time" value="10" />
+  <policy domain="resource" name="list-length" value="8" />
+</policymap>

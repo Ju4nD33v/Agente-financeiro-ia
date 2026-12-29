@@ -1,4 +1,4 @@
-"""Exportacao dos relatorios para PDF (fpdf2) e Excel (openpyxl)."""
+"""Exportacao dos relatorios para PDF (pypdf) e Excel (openpyxl)."""
 
 import io
 from datetime import date, datetime, timezone
@@ -36,60 +36,26 @@ def _summary_value(label: str, value) -> str:
 
 
 def to_pdf(report: Report) -> bytes:
-    from fpdf import FPDF, FontFace
+    from app.services.reports.pdf_layout import PdfLayout
 
-    pdf = FPDF(orientation="L", unit="mm", format="A4")
-    pdf.set_auto_page_break(auto=True, margin=12)
-    pdf.set_title(_latin1(report.title))
-    pdf.add_page()
-    width = pdf.w - pdf.l_margin - pdf.r_margin
-
-    pdf.set_font("Helvetica", "B", 15)
-    pdf.cell(width, 8, _latin1(report.title), new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", "", 10)
-    pdf.cell(width, 6, _latin1(f"{report.company_name}  -  CNPJ {report.company_cnpj}"), new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(width, 6, _latin1(
+    pdf = PdfLayout(_latin1(report.title))
+    pdf.line(_latin1(report.title), 15, "F2", leading=24)
+    pdf.line(_latin1(f"{report.company_name}  -  CNPJ {report.company_cnpj}"))
+    pdf.line(_latin1(
         f"Período: {report.period_start:%d/%m/%Y} a {report.period_end:%d/%m/%Y}  -  "
         f"gerado em {datetime.now(timezone.utc):%d/%m/%Y %H:%M} UTC"
-    ), new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(3)
-
+    ))
+    pdf.space()
     if report.summary:
-        pdf.set_font("Helvetica", "B", 11)
-        pdf.cell(width, 7, "Resumo", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Helvetica", "", 10)
-        for label, value in report.summary:
-            pdf.cell(90, 6, _latin1(label))
-            pdf.cell(width - 90, 6, _latin1(_summary_value(label, value)), new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(3)
-
+        pdf.table("Resumo", ["Indicador", "Valor"],
+                  [[_latin1(label), _latin1(_summary_value(label, value))] for label, value in report.summary])
     for table in report.tables:
-        pdf.set_font("Helvetica", "B", 11)
-        pdf.cell(width, 7, _latin1(table.title), new_x="LMARGIN", new_y="NEXT")
-        if not table.rows:
-            pdf.set_font("Helvetica", "I", 9)
-            pdf.cell(width, 6, "Nenhum registro no período.", new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(2)
-            continue
-        pdf.set_font("Helvetica", "", 8)
-        with pdf.table(
-            width=width, text_align="LEFT", line_height=5, first_row_as_headings=True,
-            headings_style=FontFace(emphasis="BOLD", fill_color=(230, 230, 230)),
-        ) as grid:
-            header = grid.row()
-            for column in table.columns:
-                header.cell(_latin1(column))
-            for row in table.rows:
-                line = grid.row()
-                for index, value in enumerate(row):
-                    line.cell(_latin1(_text(value, index in table.money_columns))[:300])
-        pdf.ln(3)
-
+        pdf.table(_latin1(table.title), [_latin1(c) for c in table.columns],
+                  [[_latin1(_text(value, i in table.money_columns))[:300]
+                    for i, value in enumerate(row)] for row in table.rows])
     for note in report.notes:
-        pdf.set_font("Helvetica", "I", 8)
-        pdf.multi_cell(width, 5, _latin1(note), new_x="LMARGIN", new_y="NEXT")
-
-    return bytes(pdf.output())
+        pdf.line(_latin1(note), 8, "F3", leading=12)
+    return pdf.finish()
 
 
 def to_xlsx(report: Report) -> bytes:

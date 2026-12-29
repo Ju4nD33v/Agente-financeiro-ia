@@ -88,7 +88,7 @@ As capturas foram feitas em ambiente local com dados fictícios. Todas as telas 
 | Banco | PostgreSQL 16, SQLAlchemy 2, Alembic, Row-Level Security por organização |
 | Interface | HTML, CSS e JavaScript puro (sem build), design tokens compartilhados, gráficos em SVG e portal de desenvolvedores estático |
 | IA (opcional) | API da OpenAI para conciliação assistida, leitura de imagens e assistente |
-| Documentos | openpyxl, xlrd, pypdf, Pillow e defusedxml (XML seguro); relatórios com fpdf2 e openpyxl |
+| Documentos | openpyxl, xlrd, pypdf, ImageMagick (PNG/JPEG) e defusedxml (XML seguro); relatórios com pypdf e openpyxl |
 | Execução | Docker (imagem sem root), worker de automações, GitHub Actions |
 
 ```
@@ -130,6 +130,7 @@ O isolamento entre clientes acontece em duas camadas: na aplicação, cada consu
 
 - Python 3.13
 - Docker (para o PostgreSQL) ou um PostgreSQL 16 instalado
+- ImageMagick 6/7, em versão atualizada da distribuição, para validação de PNG/JPEG. A imagem Docker da aplicação já inclui a ferramenta. Sem Docker, instale com `sudo apt-get install imagemagick` (Debian/Ubuntu) ou use o [instalador oficial](https://imagemagick.org/script/download.php) e confira `magick -version` (Windows/macOS) / `convert -version` (Linux). No Windows, adicione `magick.exe` ao PATH.
 
 ### Passo a passo
 
@@ -275,6 +276,7 @@ As rotas e os campos do conector da Receita seguem o modelo de serviços da Apur
 - **Autorização:** perfis por organização e acesso por empresa. O perfil **usuário** é somente leitura. Detalhes em [docs/PERMISSOES.md](docs/PERMISSOES.md).
 - **Isolamento:** Row-Level Security no PostgreSQL, com a aplicação conectando por um usuário sem privilégio de ignorar as políticas.
 - **Dados sensíveis:** credenciais de integrações cifradas com Fernet; arquivos fora da pasta pública; nada de corpo de requisição, query string ou cabeçalhos nos logs.
+- **Imagens:** validador nativo separado, apenas PNG/JPEG, formatos explícitos, sem delegates, limites de resolução, memória, tempo e disco; não há dependência Python Pillow.
 - **HTTP:** CSP estrita (sem `unsafe-inline`), cabeçalhos de segurança, CORS restrito e rate limiting no login, no cadastro e no assistente.
 - **Auditoria:** histórico de eventos (quem fez o quê e quando), log das chamadas de IA e das APIs externas.
 - **Operação:** imagem Docker sem root e com código somente leitura; backups com checksum e cifragem opcional.

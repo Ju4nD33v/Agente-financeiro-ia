@@ -53,6 +53,11 @@ jobs:
             requirements.txt
             requirements-dev.txt
 
+      - name: Instalar validador PNG/JPEG
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick
+
       - name: Instalar dependencias
         run: pip install -r requirements-dev.txt
 
