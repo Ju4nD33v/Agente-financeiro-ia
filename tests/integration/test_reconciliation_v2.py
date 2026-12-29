@@ -47,6 +47,17 @@ def test_one_payment_for_two_invoices_manual_match(client, factory):
     open_items = client.get("/reconciliations/open-items", headers=account.company_headers()).json()
     assert open_items == []
 
+    # Desfazer e refazer não pode deixar um resultado vazio na lista ou no resumo.
+    path = f"/reconciliations/{body['id']}"
+    headers = account.company_headers()
+    assert client.post(f"{path}/matches/{response.json()['id']}/undo", headers=headers, json={}).status_code == 200
+    again = client.post(path + "/manual-match", headers=headers, json={
+        "bank_transaction_ids": bank_ids, "accounting_transaction_ids": accounting_ids,
+    })
+    assert again.status_code == 201
+    assert [m["status"] for m in matches(client, account, body["id"])] == ["manual"]
+    assert client.get("/reconciliations/", headers=headers).json()[0]["match_counts"] == {"manual": 1}
+
 
 def test_manual_match_requires_equal_totals(client, factory):
     account = factory.account()

@@ -66,7 +66,7 @@ def is_overdue(entry: FinancialEntry, reference: date | None = None) -> bool:
 
 
 def entry_out(entry: FinancialEntry, counterparty: Counterparty | None = None) -> dict:
-    balance = open_balance(entry)
+    balance = Decimal("0.00") if entry.status == "cancelled" else open_balance(entry)
     reference = today()
     days_late = None
     if entry.status == "paid" and entry.paid_at and entry.paid_at > entry.due_date:

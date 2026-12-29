@@ -159,3 +159,20 @@ def test_financial_data_isolated_between_companies(client, factory):
 
     assert client.get(f"/financial/entries/{entry['id']}", headers=second.company_headers()).status_code == 404
     assert client.get("/financial/entries", headers=second.company_headers()).json() == []
+
+
+def test_edit_entry_validates_required_fields_and_allows_clearing_optional(client, factory):
+    account = factory.account()
+    entry = create_entry(client, account, category="Serviços")[0]
+    path = "/financial/entries/" + entry["id"]
+    for field in ("amount", "due_date", "description"):
+        response = client.patch(path, headers=account.company_headers(), json={field: None})
+        assert response.status_code == 422
+    response = client.patch(path, headers=account.company_headers(), json={"category": None, "amount": "321.99"})
+    assert response.status_code == 200
+    assert response.json()["category"] is None
+    assert response.json()["amount"] == "321.99"
+    cancelled = client.post(path + "/cancel", headers=account.company_headers())
+    assert cancelled.status_code == 200
+    assert cancelled.json()["open_balance"] == "0.00"
+    assert cancelled.json()["amount"] == "321.99"

@@ -124,8 +124,8 @@ const chip = (status, text) => {
 };
 
 function toast(message, error = false) {
-  const el = h("div", { class: "toast" + (error ? " error" : "") }, message);
-  document.body.append(el);
+  const el = h("div", { role: error ? "alert" : "status", class: "toast" + (error ? " error" : "") }, message);
+  (error && document.querySelector("dialog[open]") || document.body).append(el);
   setTimeout(() => el.remove(), 4500);
 }
 
@@ -134,14 +134,21 @@ function table(columns, rows, empty = "Nenhum registro.") {
   return h("div", { class: "table-wrap" }, h("table", {},
     h("thead", {}, h("tr", {}, columns.map((c) => h("th", { class: c.num ? "num" : "" }, c.label)))),
     h("tbody", {}, rows.map((row) => h("tr", {}, columns.map((c) =>
-      h("td", { class: c.num ? "num" : "" }, c.render ? c.render(row) : row[c.key] ?? "—")))))));
+      h("td", { class: c.num ? "num" : "", "data-label": c.label }, c.render ? c.render(row) : row[c.key] ?? "—")))))));
 }
 
-function field(label, input) { return h("div", { class: "field" }, h("label", {}, label), input); }
+let fieldSequence = 0;
+function field(label, input, hint) {
+  if (!input.id) input.id = "field-" + ++fieldSequence;
+  if (hint) input.setAttribute("aria-describedby", input.id + "-hint");
+  return h("div", { class: "field" }, h("label", { for: input.id }, label), input,
+    hint ? h("div", { id: input.id + "-hint", class: "small muted" }, hint) : null);
+}
 
 function formValues(form) {
   const data = {};
   for (const el of form.querySelectorAll("input[name], select[name], textarea[name]")) {
+    if (el.disabled) continue;
     if (el.type === "checkbox") data[el.name] = el.checked;
     else if (el.type !== "file" && el.value !== "") data[el.name] = el.value;
   }
@@ -180,16 +187,19 @@ function tabs(items, active, hrefFor) {
       count !== undefined && count !== null ? h("span", { class: "count" }, num(count)) : null)));
 }
 
-function modal(title, body, { onSubmit, submitLabel = "Salvar", wide = false } = {}) {
-  const close = () => back.remove();
-  const form = h("form", { onsubmit: submitter(async (data, el) => { await onSubmit(data, el); close(); }) },
+function modal(title, body, { onSubmit, submitLabel = "Salvar", wide = false, destructive = false } = {}) {
+  const close = () => box.close();
+  const form = h("form", { onsubmit: onForm(async (data, el) => { if (onSubmit) await onSubmit(data, el); close(); }) },
     body, h("div", { class: "foot" }, h("button", { type: "button", onclick: close }, "Cancelar"),
-      onSubmit ? h("button", { class: "primary", type: "submit" }, submitLabel) : null));
-  const box = h("div", { class: "modal" }, h("div", { class: "card-head" }, h("h2", {}, title),
+      onSubmit ? h("button", { class: destructive ? "remove-confirm" : "primary", type: "submit" }, submitLabel) : null));
+  const box = h("dialog", { class: "modal", "aria-label": title, onclose: () => box.remove() }, h("div", { class: "card-head" }, h("h2", {}, title),
     h("button", { class: "ghost", type: "button", "aria-label": "Fechar", onclick: close }, icon("x"))), form);
   if (wide) box.style.width = "min(900px, 100%)";
-  const back = h("div", { class: "modal-back", onclick: (e) => { if (e.target === back) close(); } }, box);
-  document.body.append(back);
+  box.addEventListener("cancel", (event) => {
+    if (form.querySelector("button[type=submit]:disabled")) event.preventDefault();
+  });
+  document.body.append(box);
+  box.showModal();
   const first = box.querySelector("input, select, textarea");
   if (first) first.focus();
   return close;
@@ -267,6 +277,8 @@ const COLORS = { blue: "#2563eb", green: "#16a34a", red: "#dc2626", amber: "#d97
 // ------------------------------------------------------------------ API
 
 async function api(path, { method = "GET", body, form, company = true, raw = false, retry = true } = {}) {
+  const token = state.access;
+  const companyId = state.companyId;
   const headers = {};
   if (state.access) headers.Authorization = "Bearer " + state.access;
   if (company && state.companyId) headers["X-Company-Id"] = state.companyId;
@@ -275,15 +287,20 @@ async function api(path, { method = "GET", body, form, company = true, raw = fal
   else if (body !== undefined) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
 
   const response = await fetch(path, { method, headers, body: payload });
-  if (response.status === 401 && retry && state.refresh && !path.startsWith("/auth/refresh")) {
-    if (await refreshSession()) return api(path, { method, body, form, company, raw, retry: false });
+  if (response.status === 401 && retry && state.refresh && !["/auth/refresh", "/auth/login"].includes(path)) {
+    const renewed = state.access !== token || await refreshSession();
+    if (renewed && state.access && (!company || companyId === state.companyId)) {
+      return api(path, { method, body, form, company, raw, retry: false });
+    }
   }
   if (raw && response.ok) return response;
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
-    const error = new Error(detail || `Erro ${response.status}`);
+    const error = new Error(response.status === 429
+      ? "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."
+      : detail?.message || detail || `Erro ${response.status}`);
     error.status = response.status;
     throw error;
   }
@@ -298,14 +315,23 @@ function setTokens(tokens) {
   }
 }
 
-async function refreshSession() {
-  try {
-    setTokens(await api("/auth/refresh", { method: "POST", body: { refresh_token: state.refresh }, company: false, retry: false }));
-    return true;
-  } catch {
-    logoutLocal();
-    return false;
-  }
+// As consultas paralelas compartilham a mesma renovação do token de uso único.
+let refreshing;
+function refreshSession() {
+  if (refreshing) return refreshing;
+  const refresh = state.refresh;
+  refreshing = api("/auth/refresh", { method: "POST", body: { refresh_token: refresh }, company: false, retry: false })
+    .then((tokens) => {
+      if (state.refresh !== refresh) return false;
+      setTokens(tokens);
+      return true;
+    })
+    .catch((error) => {
+      if (state.refresh === refresh && [401, 403].includes(error.status)) logoutLocal();
+      return false;
+    })
+    .finally(() => { refreshing = null; });
+  return refreshing;
 }
 
 function logoutLocal() {
@@ -354,6 +380,7 @@ function route() {
 async function render() {
   const root = document.getElementById("root");
   const { name, params } = route();
+  document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
 
   if (ALIASES[name]) { location.replace("#/" + ALIASES[name]); return; }
   if (PUBLIC[name]) { root.replaceChildren(PUBLIC[name](params)); return; }
@@ -378,7 +405,8 @@ async function render() {
     return;
   }
   try { content.replaceChildren(await page[2](params)); }
-  catch (error) { content.replaceChildren(pageHead(page[0]), card(null, h("div", { class: "empty" }, error.message))); }
+  catch (error) { content.replaceChildren(pageHead(page[0]), card(null, h("div", { class: "empty" }, h("p", { role: "alert" }, error.message),
+    h("button", { onclick: render }, "Tentar novamente")))); }
 }
 
 function chooseContext() {
@@ -394,6 +422,7 @@ function chooseContext() {
 function currentMembership() {
   return (state.me.memberships || []).find((m) => m.tenant_id === state.tenantId);
 }
+const canWrite = () => ["owner", "admin", "accountant"].includes(currentMembership()?.role);
 const isAdmin = () => ["owner", "admin"].includes((currentMembership() || {}).role);
 const ROLE_LABEL = { owner: "Proprietário", admin: "Administrador", accountant: "Contador", user: "Usuário" };
 
@@ -405,18 +434,30 @@ async function reloadMe() {
 function sidebar(active) {
   const planName = h("strong", {}, state.plan ? state.plan.name : "Seu plano");
   const planInfo = h("div", { class: "small" }, state.plan ? state.plan.info : "Veja limites e uso");
-  return h("nav", { class: "sidebar" },
+  return h("nav", { class: "sidebar", id: "navigation", "aria-label": "Principal", onkeydown: (e) => {
+    if (e.key === "Escape") closeNavigation();
+  }, onclick: (e) => { if (e.target.closest("a")) closeNavigation(); } },
+    h("button", { class: "menu-toggle", onclick: closeNavigation }, "Fechar menu"),
     h("div", { class: "brand" }, h("span", { class: "logo" }, icon("check", 18)), "ConciliAI"),
     h("div", { class: "nav" }, Object.entries(PAGES).map(([key, [label, ico]]) =>
       h("a", { href: "#/" + key, class: key === active ? "active" : "" }, icon(ico), label))),
     h("div", { class: "plan-card", id: "plan-card" }, planName, planInfo,
-      h("button", { class: "primary small", onclick: () => { location.hash = "#/configuracoes?aba=plano"; } }, "Upgrade")));
+      h("button", { class: "primary small", onclick: () => { location.hash = "#/configuracoes?aba=plano"; } }, "Ver planos")));
+}
+
+function closeNavigation() {
+  const nav = document.querySelector(".sidebar.open");
+  if (!nav) return;
+  nav.classList.remove("open");
+  const trigger = document.querySelector(".topbar .menu-toggle");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.focus();
 }
 
 function topbar() {
   const memberships = state.me.memberships || [];
   const membership = currentMembership();
-  const search = h("input", { type: "search", placeholder: "Buscar movimentações, contrapartes, documentos…", "aria-label": "Buscar" });
+  const search = h("input", { type: "search", placeholder: "Buscar movimentações…", "aria-label": "Buscar" });
   const searchForm = h("form", { class: "search", onsubmit: (e) => {
     e.preventDefault();
     location.hash = "#/movimentacoes?q=" + encodeURIComponent(search.value.trim());
@@ -427,7 +468,9 @@ function topbar() {
   } }, memberships.map((m) => h("option", { value: m.tenant_id, selected: m.tenant_id === state.tenantId }, m.tenant_name))) : null;
   const companies = membership ? membership.companies : [];
   const companySelect = companies.length ? h("select", { "aria-label": "Empresa", onchange: (e) => {
-    state.companyId = e.target.value; state.notifications = null; localStorage.setItem("company_id", state.companyId); render();
+    state.companyId = e.target.value; state.notifications = null; localStorage.setItem("company_id", state.companyId);
+    if (route().name === "conciliacao" && route().params.has("id")) location.hash = "#/conciliacao";
+    else render();
   } }, companies.map((c) => h("option", { value: c.id, selected: c.id === state.companyId }, c.trade_name || c.legal_name))) : null;
 
   const badgeDot = h("span", { class: "dot hidden", id: "notif-count" });
@@ -435,8 +478,14 @@ function topbar() {
     e.stopPropagation(); toggleNotifications(bell);
   } }, icon("bell"), badgeDot));
 
-  const menuButton = h("button", { class: "icon-btn menu-toggle", "aria-label": "Menu", onclick: () =>
-    document.querySelector(".sidebar").classList.toggle("open") }, icon("menu"));
+  const menuButton = h("button", { class: "icon-btn menu-toggle", "aria-label": "Menu",
+    "aria-controls": "navigation", "aria-expanded": "false", onclick: () => {
+      const nav = document.getElementById("navigation");
+      if (nav.classList.contains("open")) return closeNavigation();
+      nav.classList.add("open");
+      menuButton.setAttribute("aria-expanded", "true");
+      nav.querySelector("button").focus();
+    } }, icon("menu"));
   return h("header", { class: "topbar" }, menuButton, searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
     h("div", { class: "user" }, h("div", { class: "avatar" }, initials(state.me.full_name)),
       h("div", { class: "user-info" }, h("div", { class: "name" }, state.me.full_name),
@@ -449,9 +498,12 @@ function topbar() {
 
 // Plano na barra lateral e contador de notificações: carregados em segundo plano.
 async function loadChrome() {
+  const tenant = state.tenantId;
+  const company = state.companyId;
   if (state.plan === undefined && state.tenantId) {
     state.plan = null;
     const sub = await safe(api(`/billing/tenants/${state.tenantId}/subscription`, { company: false }), null);
+    if (tenant !== state.tenantId) return;
     if (sub && sub.plan) {
       const status = sub.subscription && sub.subscription.status === "trialing" && sub.subscription.trial_ends_at
         ? `Teste até ${dateBR(sub.subscription.trial_ends_at)}` : (STATUS[sub.subscription && sub.subscription.status] || ["Ativo"])[0];
@@ -464,6 +516,7 @@ async function loadChrome() {
   if (state.companyId && state.notifications === null) {
     state.notifications = [];
     const d = await safe(api("/dashboard"), null);
+    if (company !== state.companyId) return;
     if (d) state.notifications = notificationsFrom(d);
   }
   const dot = document.getElementById("notif-count");
@@ -514,10 +567,13 @@ function submitter(handler) {
   return async (event) => {
     event.preventDefault();
     const button = event.target.querySelector("button[type=submit]");
+    if (button?.disabled) return;
+    const dismiss = event.target.closest("dialog")?.querySelectorAll("button[type=button]") || [];
+    for (const b of dismiss) b.disabled = true;
     if (button) button.disabled = true;
     try { await handler(formValues(event.target), event.target); }
     catch (error) { toast(error.message, true); throw error; }
-    finally { if (button) button.disabled = false; }
+    finally { if (button) button.disabled = false; for (const b of dismiss) b.disabled = false; }
   };
 }
 // Variante que não propaga o erro (formulários fora de modal).
@@ -526,7 +582,7 @@ const onForm = (handler) => { const run = submitter(handler); return (e) => run(
 function pageLogin() {
   return authCard("Entrar", "Acesse sua conta para continuar.", h("form", { onsubmit: onForm(async (data) => {
     setTokens(await api("/auth/login", { method: "POST", body: data, company: false }));
-    state.me = null; location.hash = "#/painel"; render();
+    state.me = null; location.hash = "#/painel";
   }) },
     field("E-mail", h("input", { name: "email", type: "email", required: true, autocomplete: "username" })),
     field("Senha", h("input", { name: "password", type: "password", required: true, autocomplete: "current-password" })),
@@ -536,18 +592,23 @@ function pageLogin() {
 
 function pageRegister() {
   const companyFields = h("div", { hidden: true },
-    field("Razão social", h("input", { name: "company_legal_name" })),
-    field("CNPJ", h("input", { name: "company_cnpj" })));
+    field("Razão social", h("input", { name: "company_legal_name", disabled: true })),
+    field("CNPJ", h("input", { name: "company_cnpj", disabled: true })));
   return authCard("Criar conta", "Comece o período de teste grátis.", h("form", { onsubmit: onForm(async (data) => {
     await api("/auth/register", { method: "POST", body: data, company: false });
     setTokens(await api("/auth/login", { method: "POST", body: { email: data.email, password: data.password }, company: false }));
-    state.me = null; location.hash = "#/painel"; render();
+    state.me = null; location.hash = "#/painel";
   }) },
     field("Nome", h("input", { name: "full_name", required: true })),
     field("E-mail", h("input", { name: "email", type: "email", required: true })),
     field("Senha (mín. 8)", h("input", { name: "password", type: "password", minlength: 8, required: true })),
-    field("Organização", h("input", { name: "tenant_name", required: true })),
-    field("Tipo", h("select", { name: "tenant_type", onchange: (e) => { companyFields.hidden = e.target.value !== "direct_company"; } },
+    field("Organização", h("input", { name: "tenant_name", required: true, placeholder: "Ex. Aurora Tech" }),
+      "Nome da empresa ou do escritório que vai usar o sistema. Um escritório pode cadastrar clientes depois."),
+    field("Tipo", h("select", { name: "tenant_type", onchange: (e) => { companyFields.hidden = e.target.value !== "direct_company";
+      for (const input of companyFields.querySelectorAll("input")) {
+        input.required = !companyFields.hidden;
+        input.disabled = companyFields.hidden;
+      } } },
       h("option", { value: "accounting_office" }, "Escritório de contabilidade"),
       h("option", { value: "direct_company" }, "Empresa"))),
     companyFields,
@@ -623,9 +684,9 @@ async function pageDashboard() {
         alerts.length ? alerts.slice(0, 6).map((a) => h("a", { href: a.href, class: "alert-row" + (a.tone === "warn" ? " warn" : "") },
           icon("alert"), a.text)) : h("div", { class: "empty" }, "Nenhum alerta. Tudo em dia.")),
       card(heading("Contas a pagar e receber", h("a", { href: "#/financeiro" }, "Ver todas")),
-        summaryLine("A pagar em aberto", brl(d.financial.payable.open_balance)),
+        summaryLine("A pagar em aberto", brl(d.financial.payable.open_amount)),
         summaryLine("A pagar vencido", brl(d.financial.payable.overdue_amount), "down"),
-        summaryLine("A receber em aberto", brl(d.financial.receivable.open_balance)),
+        summaryLine("A receber em aberto", brl(d.financial.receivable.open_amount)),
         summaryLine("A receber vencido", brl(d.financial.receivable.overdue_amount), "down"),
         summaryLine("CBS em aberto", brl(d.tax.cbs_open_debits))),
       card(heading("Ações rápidas"), h("div", { class: "quick" }, quick.map(([ico, label, href]) =>
@@ -641,39 +702,130 @@ function summaryLine(label, value, tone) {
 const FILE_TONES = { pdf: "red", csv: "green", xlsx: "green", xls: "green", ofx: "blue", xml: "purple", jpg: "amber", jpeg: "amber", png: "amber" };
 const SOURCE_LABEL = { bank: "Extrato bancário", accounting: "Contabilidade / ERP", fiscal: "Documento fiscal" };
 
-async function pageDocuments() {
-  const [documents, accounts] = await Promise.all([api("/documents/"), safe(api("/bank-accounts/"), [])]);
+async function pageDocuments(params) {
+  const [documents, accounts] = await Promise.all([api("/documents/"), canWrite() ? api("/bank-accounts/") : []]);
   const source = h("select", { name: "source" }, Object.entries(SOURCE_LABEL).map(([v, l]) => h("option", { value: v }, l)));
   const account = h("select", { name: "bank_account_id" }, h("option", { value: "" }, "Sem conta vinculada"),
-    accounts.map((a) => h("option", { value: a.id }, `${a.nickname || a.bank_name} · ${a.account_number}`)));
+    accounts.map((a) => h("option", { value: a.id }, `${bankLabel(a)} · ${a.account_number}`)));
   const fileInput = h("input", { type: "file", class: "hidden", multiple: true,
-    accept: ".csv,.ofx,.xlsx,.xls,.pdf,.xml,.jpg,.jpeg,.png", onchange: () => send(fileInput.files) });
-  const progress = h("p", { class: "small muted" });
+    accept: ".csv,.ofx,.xlsx,.xls,.pdf,.xml,.jpg,.jpeg,.png", onchange: () => addFiles(fileInput.files) });
+  const progress = h("p", { class: "small muted", role: "status" });
+  const bankControls = h("div", { class: "stack" }, field("Conta bancária", account),
+    h("div", { class: "actions" },
+      h("button", { class: "small", onclick: () => bankDialog(null, (a) => {
+        account.append(h("option", { value: a.id }, bankLabel(a) + " · " + a.account_number));
+        account.value = a.id;
+      }) }, "Nova conta"),
+      h("a", { href: "#/configuracoes?aba=contas" }, "Gerenciar contas")));
+  source.onchange = () => { bankControls.hidden = source.value !== "bank"; };
+  if (params.get("origem") === "accounting") source.value = "accounting";
+  source.onchange();
+  let busy = false;
 
-  async function send(files) {
-    if (!files || !files.length) return;
-    let ok = 0;
+  const pending = [];
+  const queue = h("div", { class: "upload-queue", hidden: true });
+  function addFiles(files) {
+    if (busy) return;
     for (const file of files) {
-      progress.textContent = `Enviando ${file.name}…`;
-      const body = new FormData();
-      body.append("file", file); body.append("source", source.value);
-      if (account.value) body.append("bank_account_id", account.value);
-      try {
-        const created = await api("/documents/upload", { method: "POST", form: body });
-        await api(`/documents/${created.id}/process`, { method: "POST" }).catch((e) => toast(`${file.name}: processamento falhou (${e.message})`, true));
-        ok++;
-      } catch (e) { toast(`${file.name}: ${e.message}`, true); }
+      if (!pending.some((f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) pending.push(file);
     }
+    fileInput.value = "";
+    showQueue();
+  }
+
+  function showQueue() {
+    queue.hidden = !pending.length;
+    queue.replaceChildren(
+      h("strong", {}, pending.length + " arquivo(s) selecionado(s)"),
+      h("p", { class: "small muted" }, "Confira a origem antes de enviar. Selecione arquivos de uma só origem por vez."),
+      ...pending.map((file, i) => h("div", { class: "list-item" },
+        h("div", { class: "grow" }, h("div", { class: "title", title: file.name }, file.name),
+          h("span", { class: "small muted" }, Math.ceil(file.size / 1024) + " KB")),
+        h("button", { class: "small danger", disabled: busy, onclick: () => {
+          pending.splice(i, 1);
+          showQueue();
+        } }, "Retirar"))),
+      h("div", { class: "actions" },
+        h("button", { class: "primary", disabled: busy, onclick: send }, busy ? "Enviando…" : "Confirmar envio"),
+        h("button", { disabled: busy, onclick: () => { pending.length = 0; showQueue(); } }, "Limpar seleção")));
+  }
+
+  async function send() {
+    if (!pending.length || busy) return;
+    busy = true;
+    showQueue();
+    source.disabled = account.disabled = fileInput.disabled = true;
+    zone.setAttribute("aria-busy", "true");
+    const origin = source.value;
+    const bank = origin === "bank" ? account.value : "";
+    const errors = [];
+    const company = state.companyId;
+    const sent = [];
+    for (const file of [...pending]) {
+      if (!zone.isConnected) return;
+      progress.textContent = "Enviando " + file.name + "…";
+      const body = new FormData();
+      body.append("file", file);
+      body.append("source", origin);
+      if (bank) body.append("bank_account_id", bank);
+      try {
+        sent.push(await api("/documents/upload", { method: "POST", form: body }));
+        pending.splice(pending.indexOf(file), 1);
+      } catch (e) { errors.push(file.name + " — " + e.message); }
+    }
+    if (!zone.isConnected) return;
     progress.textContent = "";
-    if (ok) toast(`${ok} arquivo(s) enviado(s).`);
-    render();
+    source.disabled = account.disabled = fileInput.disabled = busy = false;
+    zone.removeAttribute("aria-busy");
+    showQueue();
+    if (sent.length) await render();
+    if (route().name !== "documentos" || company !== state.companyId) return;
+    if (!sent.length) {
+      modal("Confira os arquivos", h("ul", {}, errors.map((text) => h("li", {}, text))));
+      return;
+    }
+    modal("Confirmar processamento", h("div", { class: "stack" },
+      h("p", {}, "Upload concluído. Confira os documentos antes de extrair os dados. Se cancelar, eles permanecerão na lista como recebidos."),
+      h("ul", {}, sent.map((d) => h("li", {}, d.original_name + " · " + SOURCE_LABEL[d.source]))),
+      errors.length ? h("div", { role: "alert" }, "Não enviados. Selecione novamente para tentar outra vez.",
+        h("ul", {}, errors.map((message) => h("li", {}, message)))) : null), {
+      submitLabel: "Confirmar processamento",
+      onSubmit: async (_, form) => {
+        const failures = [];
+        for (const d of sent) {
+          if (!form.isConnected) break;
+          try { await api("/documents/" + d.id + "/process", { method: "POST" }); }
+          catch (e) { failures.push(d.original_name + " — " + e.message); }
+        }
+        if (!form.isConnected) return;
+        state.notifications = null;
+        await render();
+        if (failures.length) modal("Falhas no processamento", h("ul", {}, failures.map((text) => h("li", {}, text))));
+        else toast("Processamento concluído. Confira a situação dos arquivos.");
+      }
+    });
+  }
+
+  function removeDocument(d) {
+    modal("Retirar documento", h("div", { class: "stack" },
+      h("strong", {}, d.original_name),
+      h("p", {}, "Esta ação exclui o arquivo e as movimentações importadas sem vínculo. Não é possível desfazer. O envio continua contando na cota do mês."),
+      h("p", { class: "muted" }, "Arquivos vinculados a conciliações, baixas ou documentos fiscais são protegidos.")), {
+      destructive: true, submitLabel: "Confirmar retirada",
+      onSubmit: async () => {
+        const response = await api("/documents/" + d.id, { method: "DELETE", raw: true });
+        state.notifications = null;
+        toast(response.status === 202 ? "Registro retirado. A exclusão do arquivo no servidor requer atenção." : "Documento retirado.", response.status === 202);
+        render();
+      }
+    });
   }
 
   const zone = h("div", { class: "dropzone", tabindex: 0, role: "button",
-    onclick: () => fileInput.click(), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") fileInput.click(); },
+    onclick: () => fileInput.click(), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } },
     ondragover: (e) => { e.preventDefault(); zone.classList.add("over"); },
     ondragleave: () => zone.classList.remove("over"),
-    ondrop: (e) => { e.preventDefault(); zone.classList.remove("over"); send(e.dataTransfer.files); } },
+    ondrop: (e) => { e.preventDefault(); zone.classList.remove("over"); addFiles(e.dataTransfer.files); } },
     h("div", { class: "ico tone-blue" }, icon("upload", 26)),
     h("h3", {}, "Arraste e solte os arquivos aqui"),
     h("p", { class: "muted" }, "ou ", h("a", {}, "clique para selecionar")),
@@ -688,26 +840,30 @@ async function pageDocuments() {
         h("div", { class: "small muted" }, `${SOURCE_LABEL[d.source] || d.source} · ${dateTimeBR(d.created_at)}`)),
       chip(d.status),
       h("div", { class: "actions" },
-        ["received", "error"].includes(d.status) ? h("button", { class: "small", onclick: async () => {
+        canWrite() && ["received", "error"].includes(d.status) ? h("button", { class: "small", onclick: async () => {
           try { await api(`/documents/${d.id}/process`, { method: "POST" }); toast("Processado."); render(); } catch (e) { toast(e.message, true); }
-        } }, "Processar") : null,
-        d.status === "review_required" ? h("button", { class: "small primary", onclick: () => reviewExtraction(d) }, "Conferir") : null,
+        } }, d.status === "received" ? "Confirmar processamento" : "Tentar processar") : null,
+        canWrite() && d.status === "review_required" ? h("button", { class: "small primary", onclick: () => reviewExtraction(d) }, "Conferir") : null,
+        isAdmin() && !d.integration_id && d.status !== "processing"
+          ? h("button", { class: "small danger", onclick: () => removeDocument(d) }, "Retirar") : null,
         h("button", { class: "small ghost", title: "Baixar", "aria-label": "Baixar", onclick: () =>
           download(`/documents/${d.id}/download`, d.original_name).catch((e) => toast(e.message, true)) }, icon("download"))));
   });
 
   return h("div", {},
-    pageHead("Documentos", "Envie extratos, relatórios contábeis e notas fiscais para processamento."),
+    pageHead("Documentos", "Envie extratos, relatórios contábeis e notas fiscais para processamento.",
+      h("a", { class: "btn", href: "#/conciliacao" }, "Ir para conciliação")),
     h("div", { class: "grid kpis" },
       kpi("file", "blue", "Arquivos enviados", num(documents.length)),
       kpi("check", "green", "Processados", num(counts.extracted)),
       kpi("alert", "amber", "Para conferir", num(counts.review_required)),
       kpi("x", "red", "Com erro", num(counts.error))),
     h("div", { class: "grid cols-2" },
-      card(heading("Enviar arquivos"), h("div", { class: "form-grid", style: "margin-bottom:14px" },
-        field("Origem", source), field("Conta bancária", account)), zone, fileInput, progress),
+      canWrite() ? card(heading("Enviar arquivos"), h("div", { class: "form-grid", style: "margin-bottom:14px" },
+        field("Origem", source), bankControls), zone, fileInput, queue, progress)
+        : card("Documentos", "Seu perfil permite consultar e baixar os arquivos desta empresa."),
       card(heading("Como funciona"), h("div", { class: "legend" },
-        ["O arquivo é lido e as transações ou notas são extraídas.", "PDFs e imagens com leitura incerta vão para conferência.",
+        ["Selecione os arquivos, confirme o envio e depois confirme o processamento para extrair os dados.", "PDFs e imagens com leitura incerta vão para conferência.",
           "Arquivos repetidos são identificados e não duplicam lançamentos.", "Depois, execute a conciliação em Conciliação."]
           .map((t, i) => h("div", {}, h("span", { class: "chip tone-blue" }, String(i + 1)), t))))),
     card(heading("Arquivos recentes", h("span", { class: "muted small" }, `${num(documents.length)} arquivo(s)`)),
@@ -734,7 +890,7 @@ async function reviewExtraction(doc) {
 
 async function pageTransactions(params) {
   const limit = 50;
-  const offset = Number(params.get("offset") || 0);
+  const offset = Math.max(0, parseInt(params.get("offset"), 10) || 0);
   const today = new Date();
   const filters = {
     date_from: params.get("date_from") || isoDay(new Date(today.getFullYear(), today.getMonth() - 2, 1)),
@@ -743,34 +899,43 @@ async function pageTransactions(params) {
     reconciled: params.get("reconciled") || "", q: params.get("q") || "",
   };
   const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== ""));
-  const summaryQs = new URLSearchParams({ date_from: filters.date_from, date_to: filters.date_to });
-  const [rows, summary] = await Promise.all([api(`/transactions/?${qs}&limit=${limit}&offset=${offset}`),
+  const summaryQs = new URLSearchParams({ date_from: filters.date_from, date_to: filters.date_to,
+    source: filters.source || "bank" });
+  const [result, summary] = await Promise.all([api(`/transactions/?${qs}&limit=${limit + 1}&offset=${offset}`),
     api(`/transactions/summary?${summaryQs}`)]);
+  const rows = result.slice(0, limit);
 
   const go = (changes) => {
     const next = new URLSearchParams({ ...filters, ...changes });
     for (const [k, v] of [...next.entries()]) if (v === "" && k !== "source") next.delete(k);
     location.hash = "#/movimentacoes?" + next.toString();
   };
-  const form = h("form", { class: "filters", onsubmit: (e) => { e.preventDefault(); go({ ...formValues(form), offset: 0,
-    source: form.elements.source.value, direction: form.elements.direction.value, reconciled: form.elements.reconciled.value }); } },
-    field("De", h("input", { type: "date", name: "date_from", value: filters.date_from })),
-    field("Até", h("input", { type: "date", name: "date_to", value: filters.date_to })),
+  const form = h("form", { class: "filters", onsubmit: (e) => {
+    e.preventDefault();
+    const { date_from: start, date_to: end } = form.elements;
+    if (start.value > end.value) { toast("A data inicial deve ser anterior ou igual à final.", true); start.focus(); return; }
+    go({ ...formValues(form), offset: 0,
+    q: form.elements.q.value.trim(), source: form.elements.source.value, direction: form.elements.direction.value, reconciled: form.elements.reconciled.value }); } },
+    field("De", h("input", { type: "date", name: "date_from", required: true, value: filters.date_from })),
+    field("Até", h("input", { type: "date", name: "date_to", required: true, value: filters.date_to })),
     field("Origem", h("select", { name: "source" }, [["", "Todas"], ["bank", "Extrato"], ["accounting", "Contabilidade"]]
       .map(([v, l]) => h("option", { value: v, selected: v === filters.source }, l)))),
     field("Tipo", h("select", { name: "direction" }, [["", "Entradas e saídas"], ["in", "Entradas"], ["out", "Saídas"]]
       .map(([v, l]) => h("option", { value: v, selected: v === filters.direction }, l)))),
     field("Situação", h("select", { name: "reconciled" }, [["", "Todas"], ["true", "Conciliadas"], ["false", "Não conciliadas"]]
       .map(([v, l]) => h("option", { value: v, selected: v === filters.reconciled }, l)))),
-    field("Busca", h("input", { name: "q", value: filters.q, placeholder: "Descrição, contraparte ou CPF/CNPJ" })),
-    h("button", { class: "primary", type: "submit" }, icon("search"), "Filtrar"));
+    field("Busca", h("input", { name: "q", maxlength: 100, value: filters.q, placeholder: "Descrição, contraparte ou CPF/CNPJ" })),
+    h("button", { class: "primary", type: "submit" }, icon("search"), "Filtrar"),
+    h("a", { class: "btn", href: "#/movimentacoes" }, "Limpar filtros"));
 
   return h("div", {},
-    pageHead("Movimentações", "Transações do extrato e da contabilidade, com a situação de conciliação."),
+    pageHead("Movimentações", filters.source === "accounting"
+      ? "Indicadores da contabilidade no período. Os demais filtros afetam apenas a tabela."
+      : "Indicadores do extrato no período. Os demais filtros afetam apenas a tabela."),
     h("div", { class: "grid kpis" },
       kpi("arrowUp", "green", "Entradas no período", brl(summary.inflow)),
       kpi("arrowDown", "red", "Saídas no período", brl(summary.outflow)),
-      kpi("swap", "blue", "Transações do extrato", num(summary.transactions)),
+      kpi("swap", "blue", "Movimentações no período", num(summary.transactions)),
       kpi("alert", "amber", "Não conciliadas", num(summary.pending))),
     card(null, form, table([
       { label: "Data", render: (t) => dateBR(t.transaction_date) },
@@ -783,7 +948,7 @@ async function pageTransactions(params) {
       h("div", { class: "pager" }, h("span", {}, rows.length ? `Exibindo ${offset + 1}–${offset + rows.length}` : ""),
         h("div", { class: "actions" },
           h("button", { class: "small", disabled: offset === 0, onclick: () => go({ offset: Math.max(0, offset - limit) }) }, "Anterior"),
-          h("button", { class: "small", disabled: rows.length < limit, onclick: () => go({ offset: offset + limit }) }, "Próxima")))));
+          h("button", { class: "small", disabled: result.length <= limit, onclick: () => go({ offset: offset + limit }) }, "Próxima")))));
 }
 
 // ------------------------------------------------------------------ conciliação
@@ -791,15 +956,62 @@ async function pageTransactions(params) {
 const MATCH_GROUPS = {
   todas: null,
   conciliadas: ["exact", "approved", "manual"],
-  pendentes: ["suggested", "probable", "unmatched", "ambiguous"],
+  pendentes: ["suggested", "probable", "unmatched", "rejected"],
   divergencias: ["divergent", "duplicate"],
 };
 
+function manualDialog(runId, matches) {
+  const open = matches.filter((m) => ["unmatched", "duplicate", "rejected"].includes(m.status));
+  const side = (label, key) => {
+    const unique = new Map(open.flatMap((m) => m[key]).map((t) => [t.id, t]));
+    const total = h("output", { class: "small" }, "0 selecionados");
+    const inputs = Array.from(unique.values(), (t) => {
+      const check = h("input", { type: "checkbox", onchange: update });
+      return { check, t };
+    });
+    const selected = () => inputs.filter(({check}) => check.checked).map(({t}) => t);
+    function update() {
+      const rows = selected();
+      const cents = rows.reduce((sum, t) => sum + Math.round(Number(t.amount) * 100), 0);
+      total.textContent = rows.length + " selecionados · " + brl(cents / 100);
+    }
+    return { ids: () => selected().map((t) => t.id), count: inputs.length,
+      view: h("fieldset", { class: "match-list" }, h("legend", {}, label), total,
+        inputs.map(({check, t}) => h("label", { class: "check" }, check,
+          dateBR(t.transaction_date) + " · " + t.description + " · " + brl(t.amount)))) };
+  };
+  const bank = side("Extrato", "bank_transactions");
+  const ledger = side("Contabilidade", "accounting_transactions");
+  if (!bank.count || !ledger.count) {
+    modal("Conciliação manual", h("p", {}, "É preciso ter itens livres nos dois arquivos. Revise as sugestões ou desfaça o vínculo anterior antes de selecionar os lançamentos."));
+    return;
+  }
+  const note = h("textarea", { name: "note", maxlength: 1000 });
+  modal("Conciliação manual", h("div", { class: "stack" },
+    h("p", {}, "Selecione até 100 itens de cada lado. Confira os totais antes de confirmar."),
+    h("div", { class: "grid cols-2e" }, bank.view, ledger.view),
+    h("label", { class: "check" }, h("input", { type: "checkbox", name: "allow_difference",
+      onchange: (e) => { note.required = e.target.checked; } }), "Aceitar diferença de valor com justificativa"),
+    field("Justificativa", note)), {
+    wide: true, submitLabel: "Confirmar conciliação",
+    onSubmit: async (data) => {
+      const a = bank.ids(), b = ledger.ids();
+      if (!a.length || !b.length || a.length > 100 || b.length > 100) throw new Error("Selecione de 1 a 100 itens de cada lado.");
+      await api("/reconciliations/" + runId + "/manual-match", { method: "POST",
+        body: { ...data, bank_transaction_ids: a, accounting_transaction_ids: b } });
+      state.notifications = null;
+      toast("Conciliação manual registrada.");
+      render();
+    }
+  });
+}
+
 async function pageReconciliation(params) {
   const runs = await api("/reconciliations/");
-  const runId = params.get("id") || (runs[0] && runs[0].id);
-  const tab = MATCH_GROUPS[params.get("aba")] !== undefined ? params.get("aba") || "todas" : "todas";
-  const matches = runId ? await api(`/reconciliations/${runId}/matches`) : [];
+  const runId = params.get("id") || runs[0]?.id;
+  const tab = Object.hasOwn(MATCH_GROUPS, params.get("aba")) ? params.get("aba") || "todas" : "todas";
+  const results = runId ? await api(`/reconciliations/${runId}/matches`) : [];
+  const matches = results.filter((m) => m.bank_transactions.length || m.accounting_transactions.length);
   const inGroup = (m, g) => !MATCH_GROUPS[g] || MATCH_GROUPS[g].includes(m.status);
   const shown = matches.filter((m) => inGroup(m, tab));
   const count = (g) => matches.filter((m) => inGroup(m, g)).length;
@@ -809,12 +1021,15 @@ async function pageReconciliation(params) {
     t.description, " ", h("strong", {}, brl(t.amount)))) : h("span", { class: "muted" }, "—");
   const act = (m, action) => async () => {
     const note = action === "reject" ? prompt("Motivo (opcional)") : null;
+    if (action === "reject" && note === null) return;
+    if (action === "undo" && !confirm("Desfazer esta conciliação? Os lançamentos voltarão a ficar pendentes.")) return;
     try { await api(`/reconciliations/${runId}/matches/${m.id}/${action}`, { method: "POST", body: { note } }); state.notifications = null; render(); }
     catch (e) { toast(e.message, true); }
   };
   const content = h("div", {},
     pageHead("Conciliação bancária", "Compare o extrato com a contabilidade e revise as sugestões da IA.",
-      h("button", { class: "primary", onclick: openRunDialog }, icon("play"), "Executar Conciliação")),
+      canWrite() && runId ? h("button", { onclick: () => manualDialog(runId, matches) }, "Conciliar manualmente") : null,
+      canWrite() ? h("button", { class: "primary", onclick: openRunDialog }, icon("play"), "Executar Conciliação") : null),
     h("div", { class: "grid kpis" },
       kpi("swap", "blue", "Itens analisados", num(matches.length), h("div", { class: "trend muted" }, "na execução selecionada")),
       kpi("check", "green", "Conciliadas", num(count("conciliadas")), h("div", { class: "trend muted" },
@@ -833,7 +1048,7 @@ async function pageReconciliation(params) {
         { label: "Confiança", num: true, render: (m) => m.confidence === null || m.confidence === undefined ? "—"
           : `${Math.round(Number(m.confidence) * (Number(m.confidence) <= 1 ? 100 : 1))}%` },
         { label: "Explicação", render: (m) => h("span", { class: "small" }, m.explanation || "—") },
-        { label: "", render: (m) => ["suggested", "probable", "divergent"].includes(m.status)
+        { label: "", render: (m) => !canWrite() ? null : ["suggested", "probable", "divergent"].includes(m.status)
           ? h("div", { class: "actions" }, h("button", { class: "small primary", onclick: act(m, "approve") }, "Aprovar"),
             h("button", { class: "small danger", onclick: act(m, "reject") }, "Rejeitar"))
           : ["exact", "approved", "manual"].includes(m.status) ? h("button", { class: "small", onclick: act(m, "undo") }, "Desfazer") : null },
@@ -844,12 +1059,24 @@ async function pageReconciliation(params) {
       { label: "Resultados", render: (x) => h("div", { class: "actions" }, Object.entries(x.match_counts || {}).map(([k, v]) => chip(k, `${(STATUS[k] || [k])[0]}: ${v}`))) },
       { label: "", render: (x) => h("a", { href: "#/conciliacao?id=" + x.id }, "Abrir") },
     ], runs, "Nenhuma execução.")));
-  if (params.get("executar")) setTimeout(openRunDialog);
+  if (canWrite() && params.get("executar")) setTimeout(openRunDialog);
   return content;
 }
 
 async function openRunDialog() {
-  const documents = await api("/documents/?status=extracted");
+  let documents;
+  const company = state.companyId;
+  try { documents = await api("/documents/?status=extracted"); }
+  catch (e) { toast(e.message, true); return; }
+  if (company !== state.companyId || route().name !== "conciliacao") return;
+  const missing = ["bank", "accounting"].filter((src) => !documents.some((d) => d.source === src));
+  if (missing.length) {
+    modal("Arquivos necessários", h("div", { class: "stack" },
+      h("p", {}, "Envie e processe os arquivos que faltam antes de executar a conciliação."),
+      h("ul", {}, missing.map((src) => h("li", {}, SOURCE_LABEL[src]))),
+      h("a", { class: "btn primary", href: "#/documentos?origem=" + missing[0] }, "Enviar documentos")));
+    return;
+  }
   const options = (src) => {
     const list = documents.filter((d) => d.source === src);
     return list.length ? list.map((d) => h("option", { value: d.id }, `${d.original_name} · ${dateBR(d.created_at)}`))
@@ -873,37 +1100,126 @@ async function openRunDialog() {
 
 // ------------------------------------------------------------------ financeiro
 
+// Converte sem ponto flutuante, preservando centavos e rejeitando formatos ambíguos.
+function monetaryInput(raw) {
+  const value = raw.trim();
+  if (/^\d+(?:[.,]\d{1,2})?$/.test(value)) return value.replace(",", ".");
+  if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(value)) return value.replaceAll(".", "").replace(",", ".");
+  throw new Error("Informe um valor como 1500,00 ou 1.500,00.");
+}
+
+function entryDialog(parties, existing) {
+  const count = h("input", { type: "number", name: "occurrences", min: 2, max: 60, value: 2, required: true, disabled: true });
+  const repeats = field("Ocorrências", count, "Inclui o primeiro vencimento. O valor será repetido em cada lançamento.");
+  repeats.hidden = true;
+  const party = h("select", { name: "counterparty_id" }, h("option", { value: "" }, "Sem contraparte"),
+    parties.map((p) => h("option", { value: p.id, selected: p.id === existing?.counterparty_id }, p.name)));
+  if (existing?.counterparty_id && !party.value) {
+    party.append(h("option", { value: existing.counterparty_id, selected: true }, existing.counterparty_name || "Contraparte atual"));
+  }
+  modal(existing ? "Editar lançamento" : "Novo lançamento", h("div", { class: "form-grid" },
+    existing ? null : field("Tipo", h("select", { name: "kind" }, h("option", { value: "payable" }, "A pagar"), h("option", { value: "receivable" }, "A receber"))),
+    field("Descrição", h("input", { name: "description", value: existing?.description, minlength: 2, maxlength: 300, required: true })),
+    field("Contraparte", party),
+    field("Valor (R$)", h("input", { name: "amount", value: existing?.amount, required: true, inputmode: "decimal", placeholder: "1500,00" })),
+    field("Vencimento", h("input", { name: "due_date", value: existing?.due_date, type: "date", required: true })),
+    existing ? null : field("Recorrência", h("select", { name: "recurrence", onchange: (e) => {
+      count.disabled = repeats.hidden = e.target.value === "none";
+    } }, [["none","Nenhuma"], ["weekly","Semanal"], ["monthly","Mensal"], ["yearly","Anual"]]
+      .map(([value, label]) => h("option", { value }, label)))),
+    repeats), {
+    submitLabel: existing ? "Salvar alterações" : "Adicionar",
+    onSubmit: async (data) => {
+      data.amount = monetaryInput(data.amount);
+      data.counterparty_id ||= null;
+      const result = await api("/financial/entries" + (existing ? "/" + existing.id : ""), {
+        method: existing ? "PATCH" : "POST", body: data
+      });
+      toast(existing ? "Lançamento atualizado." : result.length + " lançamento(s) criado(s).");
+      state.notifications = null;
+      render();
+    }
+  });
+}
+
+function partyDialog() {
+  modal("Nova contraparte", h("div", { class: "stack" },
+    field("Nome", h("input", { name: "name", required: true, minlength: 2, maxlength: 200 })),
+    field("Tipo", h("select", { name: "kind" }, h("option", { value: "supplier" }, "Fornecedor"),
+      h("option", { value: "customer" }, "Cliente"), h("option", { value: "both" }, "Cliente e fornecedor"))),
+    field("CPF ou CNPJ (opcional)", h("input", { name: "document" }))), {
+    onSubmit: async (body) => {
+      await api("/financial/counterparties", { method: "POST", body });
+      toast("Contraparte cadastrada.");
+      render();
+    }
+  });
+}
+
 async function pageFinancial(params) {
   const status = params.get("status") || "";
-  const [summary, entries] = await Promise.all([api("/financial/summary"), api("/financial/entries" + (status ? "?status=" + status : ""))]);
+  const offset = Math.max(0, parseInt(params.get("offset"), 10) || 0);
+  const query = new URLSearchParams({ limit: 51, offset });
+  if (status) query.set("status", status);
+  const [summary, entries, parties, settlements] = await Promise.all([
+    api("/financial/summary"), api("/financial/entries?" + query),
+    canWrite() ? api("/financial/counterparties") : [], api("/financial/settlements")
+  ]);
+  const nextPage = (start) => "#/financeiro?" + new URLSearchParams({ status, offset: start });
+  const decision = (path, question) => async (event) => {
+    if (!confirm(question)) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await api("/financial/" + path, { method: "POST", body: {} });
+      state.notifications = null;
+      toast("Alteração registrada.");
+      render();
+    } catch (e) { toast(e.message, true); button.disabled = false; }
+  };
   const settle = (e) => () => modal(`Baixar: ${e.description}`, h("div", { class: "form-grid" },
     field("Valor", h("input", { name: "amount", value: e.open_balance, required: true, inputmode: "decimal" })),
     field("Data", h("input", { name: "settled_at", type: "date", value: isoDay(new Date()), required: true }))), {
     submitLabel: "Registrar baixa",
-    onSubmit: async (data) => { await api(`/financial/entries/${e.id}/settle`, { method: "POST", body: data }); toast("Baixa registrada."); render(); } });
-  const newEntry = () => modal("Novo lançamento", h("div", { class: "form-grid" },
-    field("Tipo", h("select", { name: "kind" }, h("option", { value: "payable" }, "A pagar"), h("option", { value: "receivable" }, "A receber"))),
-    field("Descrição", h("input", { name: "description", required: true })),
-    field("Contraparte", h("input", { name: "counterparty_name" })),
-    field("Valor", h("input", { name: "amount", required: true, inputmode: "decimal", placeholder: "1500,00" })),
-    field("Vencimento", h("input", { name: "due_date", type: "date", required: true })),
-    field("Recorrência", h("select", { name: "recurrence" }, h("option", { value: "none" }, "Nenhuma"), h("option", { value: "monthly" }, "Mensal")))), {
-    submitLabel: "Adicionar",
-    onSubmit: async (data) => { await api("/financial/entries", { method: "POST", body: data }); toast("Lançamento criado."); render(); } });
+    onSubmit: async (data) => { data.amount = monetaryInput(data.amount); await api(`/financial/entries/${e.id}/settle`, { method: "POST", body: data }); state.notifications = null; toast("Baixa registrada."); render(); } });
+  const actions = (entry) => {
+    if (!canWrite()) return null;
+    const editable = ["open", "partial"].includes(entry.status);
+    const related = settlements.filter((s) => s.entry_id === entry.id && ["suggested", "confirmed"].includes(s.status));
+    return h("div", { class: "stack" },
+      editable ? h("div", { class: "actions" },
+        h("button", { class: "small", onclick: settle(entry) }, "Registrar baixa"),
+        h("button", { class: "small", onclick: () => entryDialog(parties, entry) }, "Editar"),
+        entry.status === "open" ? h("button", { class: "small danger", onclick: decision("entries/" + entry.id + "/cancel",
+          "Cancelar o lançamento " + entry.description + " de " + brl(entry.amount) + "?") }, "Cancelar lançamento") : null) : null,
+      related.map((s) => {
+        const label = brl(s.amount) + " em " + dateBR(s.settled_at);
+        const path = "settlements/" + s.id + "/";
+        const action = (verb, title) => h("button", { class: "small", onclick: decision(path + verb,
+          title + " de " + label + " para " + entry.description + "?") }, title);
+        return h("div", { class: "small" },
+          h("strong", {}, (s.status === "suggested" ? "Sugestão " : "Baixa ") + label),
+          s.explanation ? h("p", {}, s.explanation) : null,
+          h("div", { class: "actions" }, s.status === "suggested"
+            ? [action("confirm", "Confirmar baixa"), action("reject", "Rejeitar sugestão")] : action("reverse", "Estornar baixa")));
+      }));
+  };
 
   return h("div", {},
     pageHead("Contas a pagar e receber", "Vencimentos, baixas e sugestões de baixa a partir do extrato.",
+      canWrite() ? h("div", { class: "actions" },
+      h("button", { onclick: partyDialog }, "Nova contraparte"),
       h("button", { onclick: async () => {
         try { const result = await api("/financial/settlements/suggest", { method: "POST", body: {} });
           toast(`${result.length} sugestão(ões) de baixa encontrada(s).`); render(); } catch (e) { toast(e.message, true); }
       } }, icon("sparkles"), "Sugerir baixas pelo extrato"),
-      h("button", { class: "primary", onclick: newEntry }, icon("plus"), "Novo lançamento")),
+      h("button", { class: "primary", onclick: () => entryDialog(parties) }, icon("plus"), "Novo lançamento")) : null),
     h("div", { class: "grid kpis" },
-      kpi("arrowDown", "red", "A pagar em aberto", brl(summary.payable.open_balance)),
+      kpi("arrowDown", "red", "A pagar em aberto", brl(summary.payable.open_amount)),
       kpi("alert", "amber", "A pagar vencido", brl(summary.payable.overdue_amount)),
-      kpi("arrowUp", "green", "A receber em aberto", brl(summary.receivable.open_balance)),
+      kpi("arrowUp", "green", "A receber em aberto", brl(summary.receivable.open_amount)),
       kpi("clock", "purple", "A receber vencido", brl(summary.receivable.overdue_amount))),
-    card(null, tabs([["", "Todas"], ["open", "Em aberto"], ["overdue", "Vencidas"], ["paid", "Pagas"]], status,
+    card(null, tabs([["", "Todas"], ["pending", "Em aberto"], ["partial", "Parciais"], ["overdue", "Vencidas"], ["paid", "Pagas"], ["cancelled", "Canceladas"]], status,
       (k) => "#/financeiro" + (k ? "?status=" + k : "")),
     table([
       { label: "Vencimento", render: (e) => dateBR(e.due_date) },
@@ -912,9 +1228,12 @@ async function pageFinancial(params) {
       { label: "Tipo", render: (e) => e.kind === "payable" ? "A pagar" : "A receber" },
       { label: "Situação", render: (e) => chip(e.overdue ? "overdue" : e.status) },
       { label: "Valor", num: true, render: (e) => brl(e.amount) },
-      { label: "Em aberto", num: true, render: (e) => h("strong", {}, brl(e.open_balance)) },
-      { label: "", render: (e) => ["open", "partial"].includes(e.status) ? h("button", { class: "small", onclick: settle(e) }, "Baixar") : null },
-    ], entries, "Nenhum lançamento.")));
+      { label: "Em aberto", num: true, render: (e) => h("strong", {}, brl(e.status === "cancelled" ? 0 : e.open_balance)) },
+      { label: "Ações e baixas", render: actions },
+    ], entries.slice(0, 50), "Nenhum lançamento."),
+    h("div", { class: "actions" },
+      offset ? h("a", { class: "btn", href: nextPage(Math.max(0, offset - 50)) }, "Anterior") : null,
+      entries.length > 50 ? h("a", { class: "btn", href: nextPage(offset + 50) }, "Próxima") : null)));
 }
 
 // ------------------------------------------------------------------ fiscal
@@ -923,7 +1242,7 @@ async function pageFiscal() {
   const [findings, documents] = await Promise.all([api("/fiscal/findings"), api("/fiscal/documents")]);
   const decide = (f, action) => async () => {
     const note = prompt(action === "dismiss" ? "Motivo do descarte" : "Observação (opcional)");
-    if (action === "dismiss" && !note) return;
+    if (note === null || (action === "dismiss" && !note.trim())) return;
     try { await api(`/fiscal/findings/${f.id}/${action}`, { method: "POST", body: { note } }); state.notifications = null; render(); }
     catch (e) { toast(e.message, true); }
   };
@@ -1117,15 +1436,22 @@ async function pageCompanies() {
   const memberships = state.me.memberships || [];
   const adminTenants = memberships.filter((m) => ["owner", "admin"].includes(m.role));
   const tenantName = (id) => (memberships.find((m) => m.tenant_id === id) || {}).tenant_name || "";
-  const newCompany = () => modal("Nova empresa", h("div", { class: "form-grid" },
-    adminTenants.length > 1 ? field("Organização", h("select", { name: "tenant_id" },
+  const companyDialog = (existing) => modal(existing ? "Editar empresa" : "Nova empresa", h("div", { class: "form-grid" },
+    existing ? null : adminTenants.length > 1 ? field("Organização", h("select", { name: "tenant_id" },
       adminTenants.map((m) => h("option", { value: m.tenant_id, selected: m.tenant_id === state.tenantId }, m.tenant_name))))
       : h("input", { type: "hidden", name: "tenant_id", value: (adminTenants.find((m) => m.tenant_id === state.tenantId) || adminTenants[0] || {}).tenant_id || "" }),
-    field("Razão social", h("input", { name: "legal_name", required: true, minlength: 2 })),
-    field("Nome fantasia", h("input", { name: "trade_name" })),
-    field("CNPJ", h("input", { name: "cnpj", required: true, placeholder: "00.000.000/0000-00" }))), {
-    submitLabel: "Cadastrar",
+    field("Razão social", h("input", { name: "legal_name", value: existing?.legal_name, maxlength: 200, required: true, minlength: 2 })),
+    field("Nome fantasia", h("input", { name: "trade_name", value: existing?.trade_name, maxlength: 200 })),
+    field("CNPJ", h("input", { name: "cnpj", value: existing?.cnpj, required: true, placeholder: "00.000.000/0000-00" }))), {
+    submitLabel: existing ? "Salvar alterações" : "Cadastrar",
     onSubmit: async (data) => {
+      if (existing) {
+        await api("/companies/" + existing.id, { method: "PATCH", company: false, body: { ...data, trade_name: data.trade_name || null } });
+        await reloadMe();
+        toast("Empresa atualizada.");
+        render();
+        return;
+      }
       const company = await api("/companies/", { method: "POST", body: data, company: false });
       await reloadMe();
       state.tenantId = company.tenant_id; state.companyId = company.id; state.notifications = null; chooseContext();
@@ -1140,7 +1466,7 @@ async function pageCompanies() {
   const active = companies.filter((c) => c.is_active).length;
   return h("div", {},
     pageHead("Gestão de empresas", "Empresas atendidas pela organização.",
-      adminTenants.length ? h("button", { class: "primary", onclick: newCompany }, icon("plus"), "Nova Empresa") : null),
+      adminTenants.length ? h("button", { class: "primary", onclick: () => companyDialog(null) }, icon("plus"), "Nova Empresa") : null),
     h("div", { class: "grid kpis" },
       kpi("building", "blue", "Empresas", num(companies.length)),
       kpi("check", "green", "Ativas", num(active)),
@@ -1152,6 +1478,8 @@ async function pageCompanies() {
       chip(c.is_active ? "active" : "inactive"),
       c.id === state.companyId ? h("span", { class: "chip tone-blue" }, "Selecionada")
         : c.is_active ? h("button", { class: "small", onclick: select(c) }, "Selecionar") : null,
+      adminTenants.some((m) => m.tenant_id === c.tenant_id)
+        ? h("button", { class: "small", onclick: () => companyDialog(c) }, "Editar") : null,
       c.is_active && adminTenants.some((m) => m.tenant_id === c.tenant_id) ? h("button", { class: "small danger", onclick: async () => {
         if (!confirm(`Desativar ${c.legal_name}? Os dados são mantidos.`)) return;
         try { await api(`/companies/${c.id}/deactivate`, { method: "PATCH", company: false }); await reloadMe(); render(); }
@@ -1162,13 +1490,62 @@ async function pageCompanies() {
 
 // ------------------------------------------------------------------ configurações
 
-const SETTINGS_TABS = [["integracoes", "Integrações"], ["usuarios", "Usuários"], ["seguranca", "Segurança"], ["plano", "Plano"]];
+const BANK_TYPES = { checking: "Corrente", savings: "Poupança", payment: "Pagamento", investment: "Investimento" };
+const bankLabel = (a) => a.nickname || a.bank_name || "Banco " + a.bank_code;
+
+function bankDialog(existing, saved) {
+  const company = state.companyId;
+  modal(existing ? "Editar conta bancária" : "Nova conta bancária", h("div", { class: "stack" },
+    existing ? h("p", { class: "muted" }, "Banco " + existing.bank_code + " · Agência " + existing.branch + " · Conta " + existing.account_number)
+      : h("div", { class: "form-grid" },
+        field("Código do banco", h("input", { name: "bank_code", required: true, pattern: "[0-9]{3}", maxlength: 3, inputmode: "numeric", placeholder: "001" }), "Código COMPE de 3 dígitos"),
+        field("Agência", h("input", { name: "branch", required: true, placeholder: "0001" })),
+        field("Número da conta", h("input", { name: "account_number", required: true, placeholder: "123456-7" }))),
+    field("Nome do banco", h("input", { name: "bank_name", value: existing?.bank_name, maxlength: 100 })),
+    field("Apelido", h("input", { name: "nickname", value: existing?.nickname, maxlength: 100, placeholder: "Ex. Conta principal" })),
+    field("Tipo de conta", h("select", { name: "account_type" }, Object.entries(BANK_TYPES).map(([value, label]) =>
+      h("option", { value, selected: value === existing?.account_type }, label))))), {
+    onSubmit: async (data) => {
+      if (company !== state.companyId) throw new Error("A empresa selecionada mudou.");
+      const result = await api("/bank-accounts/" + (existing?.id || ""), {
+        method: existing ? "PATCH" : "POST", body: { ...data, nickname: data.nickname || null, bank_name: data.bank_name || null }
+      });
+      toast(existing ? "Conta atualizada." : "Conta cadastrada.");
+      saved(result);
+    }
+  });
+}
+
+async function settingsBanks() {
+  if (!state.companyId) return h("a", { class: "btn", href: "#/empresas" }, "Selecionar empresa");
+  if (!canWrite()) return card("Contas bancárias", "Seu perfil não permite gerenciar contas bancárias.");
+  const accounts = await api("/bank-accounts/?include_inactive=true");
+  return card(heading("Contas bancárias", h("button", { class: "primary", onclick: () => bankDialog(null, render) }, icon("plus"), "Nova conta")),
+    h("p", { class: "muted" }, "Vincule os extratos da empresa selecionada às respectivas contas. O cadastro não conecta ao banco."),
+    accounts.length ? accounts.map((a) => h("div", { class: "company" },
+      h("div", { class: "grow" }, h("strong", {}, bankLabel(a)),
+        h("div", { class: "small muted" }, BANK_TYPES[a.account_type] + " · Banco " + a.bank_code + " · Ag. " + a.branch + " · Conta " + a.account_number)),
+      chip(a.is_active ? "active" : "inactive"),
+      a.is_active ? h("div", { class: "actions" },
+        h("button", { onclick: () => bankDialog(a, render) }, "Editar"),
+        h("button", { class: "danger", onclick: async () => {
+          if (!confirm("Desativar a conta " + a.account_number + "? Ela deixará de aparecer em novos envios.")) return;
+          try {
+            await api("/bank-accounts/" + a.id + "/deactivate", { method: "PATCH" });
+            toast("Conta desativada.");
+            render();
+          } catch (e) { toast(e.message, true); }
+        } }, "Desativar")) : null)) : h("p", { class: "empty" }, "Nenhuma conta cadastrada."),
+    h("a", { class: "btn send-statement", href: "#/documentos" }, "Enviar extrato"));
+}
+
+const SETTINGS_TABS = [["integracoes", "Integrações"], ["contas", "Contas bancárias"], ["usuarios", "Usuários"], ["seguranca", "Segurança"], ["plano", "Plano"]];
 
 async function pageSettings(params) {
   const tab = SETTINGS_TABS.some(([k]) => k === params.get("aba")) ? params.get("aba") : "integracoes";
   const body = tab === "integracoes" ? (state.companyId ? await settingsIntegrations() : h("div", { class: "empty" }, "Selecione uma empresa."))
-    : tab === "usuarios" ? await settingsTeam() : tab === "seguranca" ? await settingsSecurity() : await settingsBilling();
-  return h("div", {}, pageHead("Configurações", "Integrações, usuários, segurança e plano."),
+    : tab === "contas" ? await settingsBanks() : tab === "usuarios" ? await settingsTeam() : tab === "seguranca" ? await settingsSecurity() : await settingsBilling();
+  return h("div", {}, pageHead("Configurações", "Integrações, contas bancárias, usuários, segurança e plano."),
     tabs(SETTINGS_TABS, tab, (k) => "#/configuracoes?aba=" + k), body);
 }
 
@@ -1186,7 +1563,7 @@ async function settingsIntegrations() {
   const connect = (provider) => () => modal(`Conectar: ${provider.name}`, h("div", { class: "stack" },
     field("Nome", h("input", { name: "name", required: true, value: provider.name })),
     provider.provider === "open_finance" ? field("Conta bancária", h("select", { name: "bank_account_id" }, h("option", { value: "" }, "—"),
-      accounts.map((a) => h("option", { value: a.id }, `${a.nickname || a.bank_name} · ${a.account_number}`)))) : null,
+      accounts.map((a) => h("option", { value: a.id }, `${bankLabel(a)} · ${a.account_number}`)))) : null,
     provider.credentials.map((c) => field(c.label + (c.required ? "" : " (opcional)"),
       h("input", { "data-credential": c.name, type: c.secret ? "password" : "text", required: c.required && !provider.supports_sandbox, autocomplete: "off" }))),
     provider.supports_sandbox ? h("label", { class: "check" }, h("input", { type: "checkbox", name: "sandbox" }), "Modo demonstração (dados fictícios)") : null,
@@ -1315,7 +1692,8 @@ async function settingsBilling() {
   };
   return h("div", {},
     route().params.get("pagamento") === "confirmando"
-      ? h("p", { class: "muted" }, "O plano é atualizado após a confirmação da Stripe. Se necessário, atualize a página em instantes.") : null,
+      ? h("div", { class: "actions" }, h("p", { class: "muted" }, "O plano é atualizado após a confirmação da Stripe."),
+        h("button", { onclick: () => { state.plan = undefined; render(); } }, "Atualizar situação")) : null,
     current ? h("div", { class: "grid cols-2e" },
       card(heading(`Plano atual: ${current.plan ? current.plan.name : "—"}`, sub ? chip(sub.status) : null),
         sub && sub.trial_ends_at ? h("p", { class: "muted" }, `Período de teste até ${dateBR(sub.trial_ends_at)}.`) : null,
@@ -1324,6 +1702,7 @@ async function settingsBilling() {
         current.blocked ? h("div", { class: "alert-row" }, icon("alert"), "Assinatura bloqueada: novas operações estão suspensas.") : null,
         isOwner && sub && sub.status !== "cancelled" && (!stripeEnabled || managedByStripe)
           ? h("button", { onclick: async () => {
+          if (!confirm(sub.cancel_at_period_end ? "Manter a assinatura e retomar as renovações?" : "Cancelar a assinatura ao fim do período atual?")) return;
           try {
             await api(`/billing/tenants/${tenant}/subscription/${sub.cancel_at_period_end ? "resume" : "cancel"}`, { method: "POST", company: false });
             state.plan = undefined; render();
