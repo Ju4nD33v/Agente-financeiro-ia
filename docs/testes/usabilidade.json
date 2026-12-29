@@ -1,0 +1,61 @@
+{
+  "steps": [
+    {
+      "name": "Cadastro B2B: checkbox desmarcado, validação nativa, diálogo, Esc, foco, download e aceite",
+      "status": "passed",
+      "duration_ms": 8222
+    },
+    {
+      "name": "Documentos: upload PDF, conferência pré-preenchida, descartar, reprocessar, confirmar e baixar",
+      "status": "passed",
+      "duration_ms": 9492
+    },
+    {
+      "name": "Conciliação: divergência/provável, abas, aprovar, rejeitar e histórico",
+      "status": "passed",
+      "duration_ms": 4071
+    },
+    {
+      "name": "Financeiro: sugestão de baixa, confirmação, estorno e filtros",
+      "status": "passed",
+      "duration_ms": 2529
+    },
+    {
+      "name": "Fiscal: executar, resolver e descartar pendências",
+      "status": "passed",
+      "duration_ms": 1546
+    },
+    {
+      "name": "Integrações e CBS: conectar sandbox, testar, sincronizar, atualizar e gerar guia simulada",
+      "status": "passed",
+      "duration_ms": 5373
+    },
+    {
+      "name": "Assistente: seis sugestões, mensagem livre e nova conversa",
+      "status": "passed",
+      "duration_ms": 2736
+    },
+    {
+      "name": "Relatórios: exportação PDF e Excel de todos os tipos disponíveis",
+      "status": "passed",
+      "duration_ms": 5809
+    },
+    {
+      "name": "Usuários: convite, aceite legal do convidado, leitura restrita, mudança de perfil e remoção",
+      "status": "passed",
+      "duration_ms": 6186
+    },
+    {
+      "name": "Plano local: troca, cancelamento, retomada e atualização",
+      "status": "passed",
+      "duration_ms": 3471
+    },
+    {
+      "name": "Segurança: encerrar sessão, alterar senha, sair e recuperação",
+      "status": "passed",
+      "duration_ms": 7704
+    }
+  ],
+  "page_errors": [],
+  "unexpected_5xx": []
+}

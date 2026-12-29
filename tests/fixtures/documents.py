@@ -74,22 +74,38 @@ def xlsx_bytes(rows: list[list]) -> bytes:
 
 
 def pdf_bytes(lines: list[str]) -> bytes:
-    from fpdf import FPDF
+    # Fixture textual independente do layout dos relatórios.
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-    pdf = FPDF()
-    pdf.add_page()
-    pdf.set_font("Helvetica", size=10)
-    for line in lines:
-        pdf.cell(0, 6, line, new_x="LMARGIN", new_y="NEXT")
-    return bytes(pdf.output())
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=595, height=842)
+    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                             NameObject("/Subtype"): NameObject("/Type1"),
+                             NameObject("/BaseFont"): NameObject("/Helvetica"),
+                             NameObject("/Encoding"): NameObject("/WinAnsiEncoding")})
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})})
+    stream = DecodedStreamObject()
+    stream.set_data("\n".join(
+        f"BT /F1 10 Tf 1 0 0 1 40 {800-i*18} Tm <{line.encode('cp1252', 'replace').hex()}> Tj ET"
+        for i, line in enumerate(lines)).encode("ascii"))
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
 
 
 def png_bytes() -> bytes:
-    from PIL import Image
+    import struct
+    import zlib
 
-    buffer = io.BytesIO()
-    Image.new("RGB", (40, 20), "white").save(buffer, format="PNG")
-    return buffer.getvalue()
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 40, 20, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff" * 40 * 3) * 20))
+            + chunk(b"IEND", b""))
 
 
 __all__ = ["OFX_SGML", "NFSE_ABRASF", "make_cnpj", "nfe_xml", "pdf_bytes", "png_bytes", "xlsx_bytes"]

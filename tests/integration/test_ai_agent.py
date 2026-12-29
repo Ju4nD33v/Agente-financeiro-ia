@@ -149,3 +149,28 @@ def test_llm_failure_falls_back_to_rules(client, factory, db, llm):
     assert usage[0].status == "failed"
     stored = db.scalars(select(AgentMessage).where(AgentMessage.role == "assistant")).all()
     assert stored[-1].engine == "rules"
+
+def test_agent_uses_same_monthly_rate_as_dashboard(client, factory):
+    account = factory.account()
+    assert "Não há transações" in ask(client, account, "Qual é a taxa de conciliação deste mês?")["answer"]
+    bank = upload_and_process(client, account, [("2026-11-03", "PIX venda", "100.00"),
+                                               ("2026-11-05", "Tarifa", "-20.00")])
+    accounting = upload_and_process(client, account, [("2026-11-03", "PIX venda", "100.00")], source="accounting")
+    response = client.post("/reconciliations/", headers=account.company_headers(),
+                           json={"bank_document_id": bank, "accounting_document_id": accounting})
+    assert response.status_code == 201
+    dashboard = client.get("/dashboard", headers=account.company_headers()).json()["reconciliation"]
+    answer = ask(client, account, "Qual é a taxa de conciliação deste mês?")
+    assert dashboard["reconciliation_rate"] == "50.00"
+    assert "50,00%" in answer["answer"] and "1 de 2" in answer["answer"]
+    assert answer["tools_used"] == [{"tool": "monthly_reconciliation_rate", "arguments": {}}]
+
+
+def test_list_conversations_is_scoped_to_signed_in_user(client, factory):
+    account = factory.account()
+    result = ask(client, account, "resumo")
+    response = client.get("/ai-agent/conversations", headers=account.company_headers())
+    assert response.status_code == 200
+    assert response.json()[0]["conversation_id"] == result["conversation_id"]
+    other = factory.member(account.tenant, role="accountant")
+    assert client.get("/ai-agent/conversations", headers=other.company_headers(account.company)).json() == []

@@ -370,3 +370,33 @@ body:has(dialog[open]) { overflow: hidden; }
   .kpi .value { font-size: 17px; }
   .auth-form { padding: 18px 12px; }
 }
+
+/* Aceite legal: informação antes do contrato, foco e rolagem acessíveis. */
+.legal-consent { padding: 13px; border: 1px solid var(--ci-border-strong); border-radius: 10px; background: var(--ci-surface); display: grid; gap: 9px; }
+.legal-consent .legal-link { background: transparent; border: 0; padding: 0; color: var(--ci-primary-hover); font-size: 13px; text-decoration: underline; text-align: left; justify-content: flex-start; width: fit-content; white-space: normal; }
+.legal-check { display: flex; align-items: flex-start; gap: 11px; }
+.legal-check input[type=checkbox] { width: 19px; height: 19px; flex: none; accent-color: var(--ci-primary-hover); margin: 2px 0 0; }
+.legal-check label { margin: 0; font-size: 13px; line-height: 1.5; cursor: pointer; }
+.legal-consent p { margin: 0; line-height: 1.4; }
+.legal-modal { width: min(760px, calc(100vw - 24px)); max-height: min(84vh, 850px); padding: 0; overflow: hidden; }
+.legal-modal[open] { display: flex; flex-direction: column; }
+.legal-header, .legal-footer { flex: none; padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.legal-header { border-bottom: 1px solid var(--ci-border-strong); }
+.legal-header h2 { margin: 0; font-size: clamp(16px, 3vw, 20px); }
+.legal-body { min-height: 0; overflow-y: auto; padding: 20px 24px; line-height: 1.65; }
+.legal-body h2 { margin-top: 24px; font-size: 19px; }
+.legal-section h3 { font-size: 15px; margin: 15px 0 4px; }
+.legal-section p { color: var(--muted); font-size: 14px; margin: 0; }
+.legal-draft { background: rgba(245,158,11,.10); border: 1px solid rgba(245,158,11,.35); padding: 12px; border-radius: 8px; color: #fbbf24; font-size: 13px; }
+.legal-provider { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 5px 14px; font-size: 13px; }
+.legal-provider dt { color: var(--muted); }
+.legal-provider dd { margin: 0; overflow-wrap: anywhere; }
+.legal-version { overflow-wrap: anywhere; }
+.legal-footer { border-top: 1px solid var(--ci-border-strong); flex-wrap: wrap; }
+@media(max-width:480px) {
+  .legal-header, .legal-footer { padding: 12px; }
+  .legal-body { padding: 15px; }
+  .legal-footer button { flex: 1; }
+  .legal-provider { grid-template-columns: 1fr; gap: 3px; }
+  .legal-provider dd { margin-bottom: 6px; }
+}

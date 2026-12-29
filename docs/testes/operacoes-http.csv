@@ -1,0 +1,838 @@
+execucao,metodo_rota,status_http,ids_casos
+inicial,DELETE /auth/sessions/{session_id},204,462
+inicial,DELETE /auth/sessions/{session_id},401,163
+inicial,DELETE /documents/{document_id},204,128
+inicial,DELETE /documents/{document_id},401,164
+inicial,DELETE /documents/{document_id},403,112
+inicial,DELETE /documents/{document_id},404,128
+inicial,DELETE /documents/{document_id},409,115
+inicial,DELETE /tenants/{tenant_id}/members/{membership_id},204,466
+inicial,DELETE /tenants/{tenant_id}/members/{membership_id},401,165
+inicial,DELETE /tenants/{tenant_id}/members/{membership_id},403,466
+inicial,DELETE /tenants/{tenant_id}/members/{membership_id},409,466
+inicial,GET (unlisted path),404,584
+inicial,GET /,307,497
+inicial,GET /ai-agent/capabilities,200,63 74
+inicial,GET /ai-agent/capabilities,401,166
+inicial,GET /ai-agent/capabilities,402,74
+inicial,GET /ai-agent/capabilities,403,63 76
+inicial,GET /ai-agent/conversations,401,168
+inicial,GET /ai-agent/conversations/{conversation_id},200,14
+inicial,GET /ai-agent/conversations/{conversation_id},401,167
+inicial,GET /ai-agent/conversations/{conversation_id},404,2
+inicial,GET /app/*,200,496
+inicial,GET /auth/me,200,34 37 38 48 401 410 457 459 461 464
+inicial,GET /auth/me,401,39 40 41 48 169 457 461 464
+inicial,GET /auth/sessions,200,462
+inicial,GET /auth/sessions,401,170
+inicial,GET /bank-accounts/,200,49 59
+inicial,GET /bank-accounts/,401,171
+inicial,GET /bank-accounts/,404,60
+inicial,GET /bank-accounts/{bank_account_id},200,51
+inicial,GET /bank-accounts/{bank_account_id},401,172
+inicial,GET /bank-accounts/{bank_account_id},404,49
+inicial,GET /billing/plans,200,75
+inicial,GET /billing/tenants/{tenant_id}/subscription,200,78
+inicial,GET /billing/tenants/{tenant_id}/subscription,401,173
+inicial,GET /companies/,200,93 94 101 390 394 395 397 398 401 403
+inicial,GET /companies/,401,88 174
+inicial,GET /companies/{company_id},200,399
+inicial,GET /companies/{company_id},401,175
+inicial,GET /companies/{company_id},404,91 399
+inicial,GET /dashboard,200,76 420 442 443 444 445
+inicial,GET /dashboard,401,176
+inicial,GET /docs,200,583
+inicial,GET /docs,404,582
+inicial,GET /documents/,200,72 120 402 493
+inicial,GET /documents/,401,177
+inicial,GET /documents/,404,89 119 390 395 400
+inicial,GET /documents/{document_id},200,105 107 109 110 112 484 493
+inicial,GET /documents/{document_id},401,181
+inicial,GET /documents/{document_id},404,104 128
+inicial,GET /documents/{document_id}/download,200,21 115 117
+inicial,GET /documents/{document_id}/download,401,178
+inicial,GET /documents/{document_id}/download,404,113 400
+inicial,GET /documents/{document_id}/extraction,200,484 488
+inicial,GET /documents/{document_id}/extraction,401,179
+inicial,GET /documents/{document_id}/processing-runs,200,105 109
+inicial,GET /documents/{document_id}/processing-runs,401,180
+inicial,GET /documents/{document_id}/processing-runs,404,104
+inicial,GET /financial/counterparties,200,152
+inicial,GET /financial/counterparties,401,182
+inicial,GET /financial/entries,200,151 153 459
+inicial,GET /financial/entries,401,184
+inicial,GET /financial/entries/{entry_id},200,147 154
+inicial,GET /financial/entries/{entry_id},401,183
+inicial,GET /financial/entries/{entry_id},404,151
+inicial,GET /financial/recurring-expenses,200,156
+inicial,GET /financial/recurring-expenses,401,185
+inicial,GET /financial/settlements,401,186
+inicial,GET /financial/summary,200,153
+inicial,GET /financial/summary,401,187
+inicial,GET /financial/upcoming,200,153
+inicial,GET /financial/upcoming,401,188
+inicial,GET /fiscal/documents,200,152 359 485
+inicial,GET /fiscal/documents,401,190
+inicial,GET /fiscal/documents/{fiscal_document_id},401,189
+inicial,GET /fiscal/findings,200,74 157 158 160 162
+inicial,GET /fiscal/findings,401,191
+inicial,GET /fiscal/findings,402,74
+inicial,GET /fiscal/findings,403,76
+inicial,GET /fiscal/reconciliations,401,192
+inicial,GET /health,200,495 573 580 581 585 586 587 594 595 596 597 598 599 602
+inicial,GET /health/ready,200,575
+inicial,GET /health/ready,503,574
+inicial,GET /integrations,200,351
+inicial,GET /integrations,401,196
+inicial,GET /integrations/providers,200,350
+inicial,GET /integrations/providers,401,193
+inicial,GET /integrations/{integration_id},200,364
+inicial,GET /integrations/{integration_id},401,195
+inicial,GET /integrations/{integration_id},404,363
+inicial,GET /integrations/{integration_id}/logs,200,365
+inicial,GET /integrations/{integration_id}/logs,401,194
+inicial,GET /legal/terms,200,367 368 370 376
+inicial,GET /openapi.json,404,582
+inicial,GET /reconciliations/,200,413 414 415 420
+inicial,GET /reconciliations/,401,197
+inicial,GET /reconciliations/,422,415
+inicial,GET /reconciliations/open-items,200,420
+inicial,GET /reconciliations/open-items,401,198
+inicial,GET /reconciliations/{reconciliation_id},200,416
+inicial,GET /reconciliations/{reconciliation_id},401,200
+inicial,GET /reconciliations/{reconciliation_id},404,414
+inicial,GET /reconciliations/{reconciliation_id}/matches,200,26 29 32 419 420 421 422 423 424 427 428 431 432 433 440 441 442 443 445 606 607
+inicial,GET /reconciliations/{reconciliation_id}/matches,401,199
+inicial,GET /reconciliations/{reconciliation_id}/matches,404,400 425 604 609
+inicial,GET /reports,401,202
+inicial,GET /reports/{report_key},200,445 446 447 448 449 450 451 452 453 455 456
+inicial,GET /reports/{report_key},401,201
+inicial,GET /reports/{report_key},403,76
+inicial,GET /reports/{report_key},404,456
+inicial,GET /reports/{report_key},422,456
+inicial,GET /tax/cbs/summary,200,365
+inicial,GET /tax/cbs/summary,401,203
+inicial,GET /tax/cbs/summary,403,76
+inicial,GET /tax/records,200,365
+inicial,GET /tax/records,401,204
+inicial,GET /tenants/{tenant_id}/audit-logs,200,19 28 108 413
+inicial,GET /tenants/{tenant_id}/audit-logs,401,205
+inicial,GET /tenants/{tenant_id}/audit-logs,403,16
+inicial,GET /tenants/{tenant_id}/audit-logs,404,16
+inicial,GET /tenants/{tenant_id}/audit-logs,422,19
+inicial,GET /tenants/{tenant_id}/invitations,200,460
+inicial,GET /tenants/{tenant_id}/invitations,401,206
+inicial,GET /tenants/{tenant_id}/members,200,389
+inicial,GET /tenants/{tenant_id}/members,401,207
+inicial,GET /tenants/{tenant_id}/members,403,379
+inicial,GET /tenants/{tenant_id}/members,404,387
+inicial,GET /transactions/,200,128 445 477 478 479 481 482
+inicial,GET /transactions/,401,208
+inicial,GET /transactions/,404,400 483
+inicial,GET /transactions/,422,480 482
+inicial,GET /transactions/summary,200,445 479
+inicial,GET /transactions/summary,401,209
+inicial,OPTIONS /auth/login,200,579
+inicial,OPTIONS /auth/login,400,579
+inicial,PATCH /bank-accounts/{bank_account_id},200,50 59
+inicial,PATCH /bank-accounts/{bank_account_id},401,211
+inicial,PATCH /bank-accounts/{bank_account_id},422,53
+inicial,PATCH /bank-accounts/{bank_account_id}/deactivate,200,50 59 102
+inicial,PATCH /bank-accounts/{bank_account_id}/deactivate,401,210
+inicial,PATCH /bank-accounts/{bank_account_id}/deactivate,404,49
+inicial,PATCH /bank-accounts/{bank_account_id}/deactivate,409,59
+inicial,PATCH /companies/{company_id},200,20 97
+inicial,PATCH /companies/{company_id},401,213
+inicial,PATCH /companies/{company_id},403,84
+inicial,PATCH /companies/{company_id},404,87
+inicial,PATCH /companies/{company_id},409,100
+inicial,PATCH /companies/{company_id},422,99
+inicial,PATCH /companies/{company_id}/deactivate,200,20 89
+inicial,PATCH /companies/{company_id}/deactivate,401,212
+inicial,PATCH /companies/{company_id}/deactivate,403,83
+inicial,PATCH /companies/{company_id}/deactivate,409,89
+inicial,PATCH /financial/counterparties/{counterparty_id},401,214
+inicial,PATCH /financial/entries/{entry_id},200,150
+inicial,PATCH /financial/entries/{entry_id},401,215
+inicial,PATCH /financial/entries/{entry_id},422,150
+inicial,PATCH /integrations/{integration_id},401,216
+inicial,PATCH /tenants/{tenant_id}/members/{membership_id},200,27 382 385 388 390
+inicial,PATCH /tenants/{tenant_id}/members/{membership_id},401,217
+inicial,PATCH /tenants/{tenant_id}/members/{membership_id},403,378 380 381
+inicial,PATCH /tenants/{tenant_id}/members/{membership_id},404,384 391
+inicial,PATCH /tenants/{tenant_id}/members/{membership_id},409,386
+inicial,PATCH /tenants/{tenant_id}/members/{membership_id},422,383 392
+inicial,POST /ai-agent/ask,200,2 11 12 13 14 15 442
+inicial,POST /ai-agent/ask,401,218
+inicial,POST /ai-agent/ask,404,2
+inicial,POST /auth/change-password,200,457
+inicial,POST /auth/change-password,400,457
+inicial,POST /auth/change-password,401,219
+inicial,POST /auth/invitations/accept,200,369 458 459
+inicial,POST /auth/invitations/accept,400,459
+inicial,POST /auth/invitations/accept,401,458
+inicial,POST /auth/invitations/accept,403,458
+inicial,POST /auth/invitations/accept,422,369 459
+inicial,POST /auth/login,200,25 34 370 457 461 462 463 464
+inicial,POST /auth/login,401,25 35 36 409 411
+inicial,POST /auth/login,403,25 33
+inicial,POST /auth/login,429,409 411
+inicial,POST /auth/login,500,601
+inicial,POST /auth/logout,204,462
+inicial,POST /auth/logout-all,204,461
+inicial,POST /auth/logout-all,401,220
+inicial,POST /auth/password-reset/confirm,204,463
+inicial,POST /auth/password-reset/confirm,400,463
+inicial,POST /auth/password-reset/request,202,463
+inicial,POST /auth/refresh,200,464
+inicial,POST /auth/refresh,401,461 462 464
+inicial,POST /auth/register,201,30 34 36 42 44 45 46 367 412 465
+inicial,POST /auth/register,409,46 368 374
+inicial,POST /auth/register,422,43 47 371 372 373 375
+inicial,POST /auth/register,429,412
+inicial,POST /auth/register,503,370
+inicial,POST /bank-accounts/,201,49 50 51 52 53 59 60 61 102 103 111 361 415 416 468 471 475 476 486 487
+inicial,POST /bank-accounts/,401,221
+inicial,POST /bank-accounts/,409,52
+inicial,POST /bank-accounts/,422,54 55 56 57 58
+inicial,POST /billing/stripe/webhook,200,63 74 77
+inicial,POST /billing/stripe/webhook,400,74 77
+inicial,POST /billing/stripe/webhook,409,74
+inicial,POST /billing/tenants/{tenant_id}/subscription/cancel,200,62 77
+inicial,POST /billing/tenants/{tenant_id}/subscription/cancel,401,222
+inicial,POST /billing/tenants/{tenant_id}/subscription/cancel,409,62 74
+inicial,POST /billing/tenants/{tenant_id}/subscription/change-plan,200,64 65 66 67 68 69 70 74 77
+inicial,POST /billing/tenants/{tenant_id}/subscription/change-plan,401,65 66 67 68 69 70 223
+inicial,POST /billing/tenants/{tenant_id}/subscription/change-plan,403,64 74
+inicial,POST /billing/tenants/{tenant_id}/subscription/change-plan,404,74
+inicial,POST /billing/tenants/{tenant_id}/subscription/change-plan,409,64 65 66 67 68 69 70 74
+inicial,POST /billing/tenants/{tenant_id}/subscription/change-plan,422,65 66 67 68 69 70
+inicial,POST /billing/tenants/{tenant_id}/subscription/payment-method,401,224
+inicial,POST /billing/tenants/{tenant_id}/subscription/resume,200,62 77
+inicial,POST /billing/tenants/{tenant_id}/subscription/resume,401,225
+inicial,POST /billing/webhook,200,79
+inicial,POST /billing/webhook,400,81
+inicial,POST /billing/webhook,503,80
+inicial,POST /companies/,201,20 95 96 98
+inicial,POST /companies/,401,226
+inicial,POST /companies/,403,71 82
+inicial,POST /companies/,404,85 86
+inicial,POST /companies/,409,24 90
+inicial,POST /companies/,422,92
+inicial,POST /documents/upload,201,13 17 18 19 21 26 28 29 32 104 105 107 108 109 110 111 112 113 114 115 117 118 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 147 148 152 156 157 158 160 162 400 402 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 455 468 471 475 476 477 478 479 481 482 484 485 486 487 488 489 490 491 492 493 494
+inicial,POST /documents/upload,400,31 138 139 140 141 142 143 144
+inicial,POST /documents/upload,401,227
+inicial,POST /documents/upload,402,72
+inicial,POST /documents/upload,404,116 400
+inicial,POST /documents/upload,409,130
+inicial,POST /documents/upload,413,137
+inicial,POST /documents/upload,422,102 103 106 145 146
+inicial,POST /documents/{document_id}/confirm,200,484
+inicial,POST /documents/{document_id}/confirm,401,228
+inicial,POST /documents/{document_id}/discard-extraction,200,488
+inicial,POST /documents/{document_id}/discard-extraction,401,229
+inicial,POST /documents/{document_id}/process,200,13 19 21 26 29 32 104 109 115 122 127 128 147 152 156 157 158 160 162 400 402 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 455 468 471 475 476 477 478 479 481 482 484 485 486 487 488 489 490 491 494
+inicial,POST /documents/{document_id}/process,401,230
+inicial,POST /documents/{document_id}/process,403,493
+inicial,POST /documents/{document_id}/process,404,107 114 400
+inicial,POST /documents/{document_id}/process,409,127 488 490
+inicial,POST /documents/{document_id}/process,422,105 108 110 118 121 123 124 125 126 492
+inicial,POST /financial/counterparties,201,147
+inicial,POST /financial/counterparties,401,231
+inicial,POST /financial/entries,201,12 14 147 150 151 153 154 155 444 446 447 448 449 450 451 452 453 455 500
+inicial,POST /financial/entries,401,236
+inicial,POST /financial/entries,403,459
+inicial,POST /financial/entries/from-document/{document_id},201,148
+inicial,POST /financial/entries/from-document/{document_id},401,232
+inicial,POST /financial/entries/from-fiscal-document/{fiscal_document_id},201,152
+inicial,POST /financial/entries/from-fiscal-document/{fiscal_document_id},401,233
+inicial,POST /financial/entries/from-fiscal-document/{fiscal_document_id},409,152
+inicial,POST /financial/entries/{entry_id}/cancel,200,150
+inicial,POST /financial/entries/{entry_id}/cancel,401,234
+inicial,POST /financial/entries/{entry_id}/settle,201,154
+inicial,POST /financial/entries/{entry_id}/settle,401,235
+inicial,POST /financial/entries/{entry_id}/settle,422,154
+inicial,POST /financial/settlements/suggest,200,147
+inicial,POST /financial/settlements/suggest,401,237
+inicial,POST /financial/settlements/{settlement_id}/confirm,200,147
+inicial,POST /financial/settlements/{settlement_id}/confirm,401,238
+inicial,POST /financial/settlements/{settlement_id}/reject,401,239
+inicial,POST /financial/settlements/{settlement_id}/reverse,200,147
+inicial,POST /financial/settlements/{settlement_id}/reverse,401,240
+inicial,POST /fiscal/findings/{finding_id}/dismiss,200,162
+inicial,POST /fiscal/findings/{finding_id}/dismiss,401,241
+inicial,POST /fiscal/findings/{finding_id}/dismiss,422,162
+inicial,POST /fiscal/findings/{finding_id}/reopen,200,162
+inicial,POST /fiscal/findings/{finding_id}/reopen,401,242
+inicial,POST /fiscal/findings/{finding_id}/resolve,401,243
+inicial,POST /fiscal/reconciliations,201,157 158 160 162
+inicial,POST /fiscal/reconciliations,401,244
+inicial,POST /fiscal/reconciliations,403,158
+inicial,POST /fiscal/reconciliations,422,161
+inicial,POST /integrations,201,351 352 353 358 359 361 362 363 364 365 503
+inicial,POST /integrations,401,248
+inicial,POST /integrations,403,360
+inicial,POST /integrations,422,354 355 356 357
+inicial,POST /integrations/{integration_id}/deactivate,200,352
+inicial,POST /integrations/{integration_id}/deactivate,401,245
+inicial,POST /integrations/{integration_id}/sync,200,353 359 361 365
+inicial,POST /integrations/{integration_id}/sync,401,246
+inicial,POST /integrations/{integration_id}/sync,409,352
+inicial,POST /integrations/{integration_id}/sync,502,362 364
+inicial,POST /integrations/{integration_id}/test,200,365
+inicial,POST /integrations/{integration_id}/test,401,247
+inicial,POST /integrations/{integration_id}/test,502,358
+inicial,POST /reconciliations/,201,26 29 32 115 400 414 415 416 417 418 419 420 421 422 423 424 425 427 428 429 430 431 432 433 434 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 455 468 471 475 476 479
+inicial,POST /reconciliations/,401,249
+inicial,POST /reconciliations/,403,422
+inicial,POST /reconciliations/,404,400 426 437
+inicial,POST /reconciliations/,409,438 439
+inicial,POST /reconciliations/,422,435 436
+inicial,POST /reconciliations/,500,413
+inicial,POST /reconciliations/{reconciliation_id}/manual-match,201,419 420
+inicial,POST /reconciliations/{reconciliation_id}/manual-match,401,250
+inicial,POST /reconciliations/{reconciliation_id}/manual-match,422,419
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,200,29 424 433 440 441 442 445 603
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,401,251
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,404,427 428
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,422,32
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/reject,200,29 424 445 608
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/reject,401,252
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/reject,409,432 441 605
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/undo,200,420 421 445
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/undo,401,253
+inicial,POST /reconciliations/{reconciliation_id}/matches/{match_id}/undo,409,421
+inicial,POST /tax/guides,201,365
+inicial,POST /tax/guides,401,254
+inicial,POST /tax/guides,409,365
+inicial,POST /tenants/{tenant_id}/invitations,201,369 458 459 460
+inicial,POST /tenants/{tenant_id}/invitations,401,256
+inicial,POST /tenants/{tenant_id}/invitations,403,460
+inicial,POST /tenants/{tenant_id}/invitations,409,460
+inicial,POST /tenants/{tenant_id}/invitations/{invitation_id}/revoke,200,460
+inicial,POST /tenants/{tenant_id}/invitations/{invitation_id}/revoke,401,255
+inicial,TRACE /ai-agent/ask,405,257
+inicial,TRACE /ai-agent/capabilities,405,258
+inicial,TRACE /ai-agent/conversations,405,260
+inicial,TRACE /ai-agent/conversations/{conversation_id},405,259
+inicial,TRACE /auth/change-password,405,261
+inicial,TRACE /auth/invitations/accept,405,262
+inicial,TRACE /auth/login,405,263
+inicial,TRACE /auth/logout,405,265
+inicial,TRACE /auth/logout-all,405,264
+inicial,TRACE /auth/me,405,266
+inicial,TRACE /auth/password-reset/confirm,405,267
+inicial,TRACE /auth/password-reset/request,405,268
+inicial,TRACE /auth/refresh,405,269
+inicial,TRACE /auth/register,405,270
+inicial,TRACE /auth/sessions,405,272
+inicial,TRACE /auth/sessions/{session_id},405,271
+inicial,TRACE /bank-accounts/,405,273
+inicial,TRACE /bank-accounts/{bank_account_id},405,275
+inicial,TRACE /bank-accounts/{bank_account_id}/deactivate,405,274
+inicial,TRACE /billing/plans,405,276
+inicial,TRACE /billing/stripe/webhook,405,277
+inicial,TRACE /billing/tenants/{tenant_id}/subscription,405,282
+inicial,TRACE /billing/tenants/{tenant_id}/subscription/cancel,405,278
+inicial,TRACE /billing/tenants/{tenant_id}/subscription/change-plan,405,279
+inicial,TRACE /billing/tenants/{tenant_id}/subscription/payment-method,405,280
+inicial,TRACE /billing/tenants/{tenant_id}/subscription/resume,405,281
+inicial,TRACE /billing/webhook,405,283
+inicial,TRACE /companies/,405,284
+inicial,TRACE /companies/{company_id},405,286
+inicial,TRACE /companies/{company_id}/deactivate,405,285
+inicial,TRACE /dashboard,405,287
+inicial,TRACE /documents/,405,288
+inicial,TRACE /documents/upload,405,289
+inicial,TRACE /documents/{document_id},405,296
+inicial,TRACE /documents/{document_id}/confirm,405,290
+inicial,TRACE /documents/{document_id}/discard-extraction,405,291
+inicial,TRACE /documents/{document_id}/download,405,292
+inicial,TRACE /documents/{document_id}/extraction,405,293
+inicial,TRACE /documents/{document_id}/process,405,294
+inicial,TRACE /documents/{document_id}/processing-runs,405,295
+inicial,TRACE /financial/counterparties,405,298
+inicial,TRACE /financial/counterparties/{counterparty_id},405,297
+inicial,TRACE /financial/entries,405,304
+inicial,TRACE /financial/entries/from-document/{document_id},405,299
+inicial,TRACE /financial/entries/from-fiscal-document/{fiscal_document_id},405,300
+inicial,TRACE /financial/entries/{entry_id},405,303
+inicial,TRACE /financial/entries/{entry_id}/cancel,405,301
+inicial,TRACE /financial/entries/{entry_id}/settle,405,302
+inicial,TRACE /financial/recurring-expenses,405,305
+inicial,TRACE /financial/settlements,405,310
+inicial,TRACE /financial/settlements/suggest,405,306
+inicial,TRACE /financial/settlements/{settlement_id}/confirm,405,307
+inicial,TRACE /financial/settlements/{settlement_id}/reject,405,308
+inicial,TRACE /financial/settlements/{settlement_id}/reverse,405,309
+inicial,TRACE /financial/summary,405,311
+inicial,TRACE /financial/upcoming,405,312
+inicial,TRACE /fiscal/documents,405,314
+inicial,TRACE /fiscal/documents/{fiscal_document_id},405,313
+inicial,TRACE /fiscal/findings,405,318
+inicial,TRACE /fiscal/findings/{finding_id}/dismiss,405,315
+inicial,TRACE /fiscal/findings/{finding_id}/reopen,405,316
+inicial,TRACE /fiscal/findings/{finding_id}/resolve,405,317
+inicial,TRACE /fiscal/reconciliations,405,319
+inicial,TRACE /health,405,321
+inicial,TRACE /health/ready,405,320
+inicial,TRACE /integrations,405,328
+inicial,TRACE /integrations/providers,405,322
+inicial,TRACE /integrations/{integration_id},405,327
+inicial,TRACE /integrations/{integration_id}/deactivate,405,323
+inicial,TRACE /integrations/{integration_id}/logs,405,324
+inicial,TRACE /integrations/{integration_id}/sync,405,325
+inicial,TRACE /integrations/{integration_id}/test,405,326
+inicial,TRACE /legal/terms,405,329
+inicial,TRACE /reconciliations/,405,330
+inicial,TRACE /reconciliations/open-items,405,331
+inicial,TRACE /reconciliations/{reconciliation_id},405,337
+inicial,TRACE /reconciliations/{reconciliation_id}/manual-match,405,332
+inicial,TRACE /reconciliations/{reconciliation_id}/matches,405,336
+inicial,TRACE /reconciliations/{reconciliation_id}/matches/{match_id}/approve,405,333
+inicial,TRACE /reconciliations/{reconciliation_id}/matches/{match_id}/reject,405,334
+inicial,TRACE /reconciliations/{reconciliation_id}/matches/{match_id}/undo,405,335
+inicial,TRACE /reports,405,339
+inicial,TRACE /reports/{report_key},405,338
+inicial,TRACE /tax/cbs/summary,405,340
+inicial,TRACE /tax/guides,405,341
+inicial,TRACE /tax/records,405,342
+inicial,TRACE /tenants/{tenant_id}/audit-logs,405,343
+inicial,TRACE /tenants/{tenant_id}/invitations,405,345
+inicial,TRACE /tenants/{tenant_id}/invitations/{invitation_id}/revoke,405,344
+inicial,TRACE /tenants/{tenant_id}/members,405,347
+inicial,TRACE /tenants/{tenant_id}/members/{membership_id},405,346
+inicial,TRACE /transactions/,405,348
+inicial,TRACE /transactions/summary,405,349
+ampliada,DELETE /auth/sessions/{session_id},204,462
+ampliada,DELETE /auth/sessions/{session_id},401,163
+ampliada,DELETE /documents/{document_id},204,128
+ampliada,DELETE /documents/{document_id},401,164
+ampliada,DELETE /documents/{document_id},403,112
+ampliada,DELETE /documents/{document_id},404,128
+ampliada,DELETE /documents/{document_id},409,115
+ampliada,DELETE /tenants/{tenant_id}/members/{membership_id},204,466
+ampliada,DELETE /tenants/{tenant_id}/members/{membership_id},401,165
+ampliada,DELETE /tenants/{tenant_id}/members/{membership_id},403,466
+ampliada,DELETE /tenants/{tenant_id}/members/{membership_id},409,466
+ampliada,GET (unlisted path),404,584
+ampliada,GET /,307,497
+ampliada,GET /ai-agent/capabilities,200,63 74
+ampliada,GET /ai-agent/capabilities,401,166
+ampliada,GET /ai-agent/capabilities,402,74
+ampliada,GET /ai-agent/capabilities,403,63 76
+ampliada,GET /ai-agent/conversations,200,10
+ampliada,GET /ai-agent/conversations,401,168
+ampliada,GET /ai-agent/conversations/{conversation_id},200,14
+ampliada,GET /ai-agent/conversations/{conversation_id},401,167
+ampliada,GET /ai-agent/conversations/{conversation_id},404,2
+ampliada,GET /app/*,200,496
+ampliada,GET /auth/me,200,34 37 38 48 401 410 457 459 461 464
+ampliada,GET /auth/me,401,39 40 41 48 169 457 461 464
+ampliada,GET /auth/sessions,200,462
+ampliada,GET /auth/sessions,401,170
+ampliada,GET /bank-accounts/,200,49 59
+ampliada,GET /bank-accounts/,401,171
+ampliada,GET /bank-accounts/,404,60
+ampliada,GET /bank-accounts/{bank_account_id},200,51
+ampliada,GET /bank-accounts/{bank_account_id},401,172
+ampliada,GET /bank-accounts/{bank_account_id},404,49
+ampliada,GET /billing/plans,200,75
+ampliada,GET /billing/tenants/{tenant_id}/subscription,200,78
+ampliada,GET /billing/tenants/{tenant_id}/subscription,401,173
+ampliada,GET /companies/,200,93 94 101 390 394 395 397 398 401 403
+ampliada,GET /companies/,401,88 174
+ampliada,GET /companies/{company_id},200,399
+ampliada,GET /companies/{company_id},401,175
+ampliada,GET /companies/{company_id},404,91 399
+ampliada,GET /dashboard,200,1 76 420 442 443 444 445
+ampliada,GET /dashboard,401,176
+ampliada,GET /docs,200,583
+ampliada,GET /docs,404,582
+ampliada,GET /documents/,200,72 120 402 493
+ampliada,GET /documents/,401,177
+ampliada,GET /documents/,404,89 119 390 395 400
+ampliada,GET /documents/{document_id},200,105 107 109 110 112 484 493
+ampliada,GET /documents/{document_id},401,181
+ampliada,GET /documents/{document_id},404,104 128
+ampliada,GET /documents/{document_id}/download,200,21 115 117
+ampliada,GET /documents/{document_id}/download,401,178
+ampliada,GET /documents/{document_id}/download,404,113 400
+ampliada,GET /documents/{document_id}/extraction,200,484 488
+ampliada,GET /documents/{document_id}/extraction,401,179
+ampliada,GET /documents/{document_id}/processing-runs,200,105 109
+ampliada,GET /documents/{document_id}/processing-runs,401,180
+ampliada,GET /documents/{document_id}/processing-runs,404,104
+ampliada,GET /financial/counterparties,200,152
+ampliada,GET /financial/counterparties,401,182
+ampliada,GET /financial/entries,200,151 153 459
+ampliada,GET /financial/entries,401,184
+ampliada,GET /financial/entries/{entry_id},200,147 154
+ampliada,GET /financial/entries/{entry_id},401,183
+ampliada,GET /financial/entries/{entry_id},404,151
+ampliada,GET /financial/recurring-expenses,200,156
+ampliada,GET /financial/recurring-expenses,401,185
+ampliada,GET /financial/settlements,401,186
+ampliada,GET /financial/summary,200,153
+ampliada,GET /financial/summary,401,187
+ampliada,GET /financial/upcoming,200,153
+ampliada,GET /financial/upcoming,401,188
+ampliada,GET /fiscal/documents,200,152 159 359 485
+ampliada,GET /fiscal/documents,401,190
+ampliada,GET /fiscal/documents/{fiscal_document_id},200,159
+ampliada,GET /fiscal/documents/{fiscal_document_id},401,189
+ampliada,GET /fiscal/documents/{fiscal_document_id},404,159
+ampliada,GET /fiscal/findings,200,74 157 158 159 160 162
+ampliada,GET /fiscal/findings,401,191
+ampliada,GET /fiscal/findings,402,74
+ampliada,GET /fiscal/findings,403,76
+ampliada,GET /fiscal/reconciliations,200,159
+ampliada,GET /fiscal/reconciliations,401,192
+ampliada,GET /health,200,495 573 580 581 585 586 587 594 595 596 597 598 599 602
+ampliada,GET /health/ready,200,575
+ampliada,GET /health/ready,503,574
+ampliada,GET /integrations,200,351
+ampliada,GET /integrations,401,196
+ampliada,GET /integrations/providers,200,350
+ampliada,GET /integrations/providers,401,193
+ampliada,GET /integrations/{integration_id},200,364
+ampliada,GET /integrations/{integration_id},401,195
+ampliada,GET /integrations/{integration_id},404,363
+ampliada,GET /integrations/{integration_id}/logs,200,365
+ampliada,GET /integrations/{integration_id}/logs,401,194
+ampliada,GET /legal/terms,200,367 368 370 376
+ampliada,GET /openapi.json,404,582
+ampliada,GET /reconciliations/,200,413 414 415 420
+ampliada,GET /reconciliations/,401,197
+ampliada,GET /reconciliations/,422,415
+ampliada,GET /reconciliations/open-items,200,420
+ampliada,GET /reconciliations/open-items,401,198
+ampliada,GET /reconciliations/{reconciliation_id},200,416
+ampliada,GET /reconciliations/{reconciliation_id},401,200
+ampliada,GET /reconciliations/{reconciliation_id},404,414
+ampliada,GET /reconciliations/{reconciliation_id}/matches,200,26 29 32 419 420 421 422 423 424 427 428 431 432 433 440 441 442 443 445 606 607
+ampliada,GET /reconciliations/{reconciliation_id}/matches,401,199
+ampliada,GET /reconciliations/{reconciliation_id}/matches,404,400 425 604 609
+ampliada,GET /reports,200,454
+ampliada,GET /reports,401,202
+ampliada,GET /reports/{report_key},200,445 446 447 448 449 450 451 452 453 455 456
+ampliada,GET /reports/{report_key},401,201
+ampliada,GET /reports/{report_key},403,76
+ampliada,GET /reports/{report_key},404,456
+ampliada,GET /reports/{report_key},422,456
+ampliada,GET /tax/cbs/summary,200,365
+ampliada,GET /tax/cbs/summary,401,203
+ampliada,GET /tax/cbs/summary,403,76
+ampliada,GET /tax/records,200,365
+ampliada,GET /tax/records,401,204
+ampliada,GET /tenants/{tenant_id}/audit-logs,200,19 28 108 413
+ampliada,GET /tenants/{tenant_id}/audit-logs,401,205
+ampliada,GET /tenants/{tenant_id}/audit-logs,403,16
+ampliada,GET /tenants/{tenant_id}/audit-logs,404,16
+ampliada,GET /tenants/{tenant_id}/audit-logs,422,19
+ampliada,GET /tenants/{tenant_id}/invitations,200,460
+ampliada,GET /tenants/{tenant_id}/invitations,401,206
+ampliada,GET /tenants/{tenant_id}/members,200,389
+ampliada,GET /tenants/{tenant_id}/members,401,207
+ampliada,GET /tenants/{tenant_id}/members,403,379
+ampliada,GET /tenants/{tenant_id}/members,404,387
+ampliada,GET /transactions/,200,128 445 477 478 479 481 482
+ampliada,GET /transactions/,401,208
+ampliada,GET /transactions/,404,400 483
+ampliada,GET /transactions/,422,480 482
+ampliada,GET /transactions/summary,200,445 479
+ampliada,GET /transactions/summary,401,209
+ampliada,OPTIONS /auth/login,200,579
+ampliada,OPTIONS /auth/login,400,579
+ampliada,PATCH /bank-accounts/{bank_account_id},200,50 59
+ampliada,PATCH /bank-accounts/{bank_account_id},401,211
+ampliada,PATCH /bank-accounts/{bank_account_id},422,53
+ampliada,PATCH /bank-accounts/{bank_account_id}/deactivate,200,50 59 102
+ampliada,PATCH /bank-accounts/{bank_account_id}/deactivate,401,210
+ampliada,PATCH /bank-accounts/{bank_account_id}/deactivate,404,49
+ampliada,PATCH /bank-accounts/{bank_account_id}/deactivate,409,59
+ampliada,PATCH /companies/{company_id},200,20 97
+ampliada,PATCH /companies/{company_id},401,213
+ampliada,PATCH /companies/{company_id},403,84
+ampliada,PATCH /companies/{company_id},404,87
+ampliada,PATCH /companies/{company_id},409,100
+ampliada,PATCH /companies/{company_id},422,99
+ampliada,PATCH /companies/{company_id}/deactivate,200,20 89
+ampliada,PATCH /companies/{company_id}/deactivate,401,212
+ampliada,PATCH /companies/{company_id}/deactivate,403,83
+ampliada,PATCH /companies/{company_id}/deactivate,409,89
+ampliada,PATCH /financial/counterparties/{counterparty_id},200,149
+ampliada,PATCH /financial/counterparties/{counterparty_id},401,214
+ampliada,PATCH /financial/counterparties/{counterparty_id},422,149
+ampliada,PATCH /financial/entries/{entry_id},200,150
+ampliada,PATCH /financial/entries/{entry_id},401,215
+ampliada,PATCH /financial/entries/{entry_id},422,150
+ampliada,PATCH /integrations/{integration_id},200,366
+ampliada,PATCH /integrations/{integration_id},401,216
+ampliada,PATCH /integrations/{integration_id},403,366
+ampliada,PATCH /tenants/{tenant_id}/members/{membership_id},200,27 382 385 388 390
+ampliada,PATCH /tenants/{tenant_id}/members/{membership_id},401,217
+ampliada,PATCH /tenants/{tenant_id}/members/{membership_id},403,378 380 381
+ampliada,PATCH /tenants/{tenant_id}/members/{membership_id},404,384 391
+ampliada,PATCH /tenants/{tenant_id}/members/{membership_id},409,386
+ampliada,PATCH /tenants/{tenant_id}/members/{membership_id},422,383 392
+ampliada,POST /ai-agent/ask,200,1 2 10 11 12 13 14 15 442
+ampliada,POST /ai-agent/ask,401,218
+ampliada,POST /ai-agent/ask,404,2
+ampliada,POST /auth/change-password,200,457
+ampliada,POST /auth/change-password,400,457
+ampliada,POST /auth/change-password,401,219
+ampliada,POST /auth/invitations/accept,200,369 458 459
+ampliada,POST /auth/invitations/accept,400,459
+ampliada,POST /auth/invitations/accept,401,458
+ampliada,POST /auth/invitations/accept,403,458
+ampliada,POST /auth/invitations/accept,422,369 459
+ampliada,POST /auth/login,200,25 34 370 457 461 462 463 464
+ampliada,POST /auth/login,401,25 35 36 409 411
+ampliada,POST /auth/login,403,25 33
+ampliada,POST /auth/login,429,409 411
+ampliada,POST /auth/login,500,601
+ampliada,POST /auth/logout,204,462
+ampliada,POST /auth/logout-all,204,461
+ampliada,POST /auth/logout-all,401,220
+ampliada,POST /auth/password-reset/confirm,204,463
+ampliada,POST /auth/password-reset/confirm,400,463
+ampliada,POST /auth/password-reset/request,202,463
+ampliada,POST /auth/refresh,200,464
+ampliada,POST /auth/refresh,401,461 462 464
+ampliada,POST /auth/register,201,30 34 36 42 44 45 46 367 412 465
+ampliada,POST /auth/register,409,46 368 374
+ampliada,POST /auth/register,422,43 47 371 372 373 375 377
+ampliada,POST /auth/register,429,412
+ampliada,POST /auth/register,503,370
+ampliada,POST /bank-accounts/,201,49 50 51 52 53 59 60 61 102 103 111 361 415 416 468 471 475 476 486 487
+ampliada,POST /bank-accounts/,401,221
+ampliada,POST /bank-accounts/,409,52
+ampliada,POST /bank-accounts/,422,54 55 56 57 58
+ampliada,POST /billing/stripe/webhook,200,63 74 77
+ampliada,POST /billing/stripe/webhook,400,74 77
+ampliada,POST /billing/stripe/webhook,409,74
+ampliada,POST /billing/tenants/{tenant_id}/subscription/cancel,200,62 77
+ampliada,POST /billing/tenants/{tenant_id}/subscription/cancel,401,222
+ampliada,POST /billing/tenants/{tenant_id}/subscription/cancel,409,62 74
+ampliada,POST /billing/tenants/{tenant_id}/subscription/change-plan,200,64 65 66 67 68 69 70 74 77
+ampliada,POST /billing/tenants/{tenant_id}/subscription/change-plan,401,65 66 67 68 69 70 223
+ampliada,POST /billing/tenants/{tenant_id}/subscription/change-plan,403,64 74
+ampliada,POST /billing/tenants/{tenant_id}/subscription/change-plan,404,74
+ampliada,POST /billing/tenants/{tenant_id}/subscription/change-plan,409,64 65 66 67 68 69 70 74
+ampliada,POST /billing/tenants/{tenant_id}/subscription/change-plan,422,65 66 67 68 69 70
+ampliada,POST /billing/tenants/{tenant_id}/subscription/payment-method,200,73
+ampliada,POST /billing/tenants/{tenant_id}/subscription/payment-method,401,224
+ampliada,POST /billing/tenants/{tenant_id}/subscription/payment-method,403,73
+ampliada,POST /billing/tenants/{tenant_id}/subscription/resume,200,62 77
+ampliada,POST /billing/tenants/{tenant_id}/subscription/resume,401,225
+ampliada,POST /billing/webhook,200,79
+ampliada,POST /billing/webhook,400,81
+ampliada,POST /billing/webhook,503,80
+ampliada,POST /companies/,201,20 95 96 98
+ampliada,POST /companies/,401,226
+ampliada,POST /companies/,403,71 82
+ampliada,POST /companies/,404,85 86
+ampliada,POST /companies/,409,24 90
+ampliada,POST /companies/,422,92
+ampliada,POST /documents/upload,201,1 13 17 18 19 21 26 28 29 32 104 105 107 108 109 110 111 112 113 114 115 117 118 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 147 148 152 156 157 158 159 160 162 400 402 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 455 468 471 475 476 477 478 479 481 482 484 485 486 487 488 489 490 491 492 493 494
+ampliada,POST /documents/upload,400,31 138 139 140 141 142 143 144
+ampliada,POST /documents/upload,401,227
+ampliada,POST /documents/upload,402,72
+ampliada,POST /documents/upload,404,116 400
+ampliada,POST /documents/upload,409,130
+ampliada,POST /documents/upload,413,137
+ampliada,POST /documents/upload,422,102 103 106 145 146
+ampliada,POST /documents/{document_id}/confirm,200,484
+ampliada,POST /documents/{document_id}/confirm,401,228
+ampliada,POST /documents/{document_id}/discard-extraction,200,488
+ampliada,POST /documents/{document_id}/discard-extraction,401,229
+ampliada,POST /documents/{document_id}/process,200,1 13 19 21 26 29 32 104 109 115 122 127 128 147 152 156 157 158 159 160 162 400 402 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 455 468 471 475 476 477 478 479 481 482 484 485 486 487 488 489 490 491 494
+ampliada,POST /documents/{document_id}/process,401,230
+ampliada,POST /documents/{document_id}/process,403,493
+ampliada,POST /documents/{document_id}/process,404,107 114 400
+ampliada,POST /documents/{document_id}/process,409,127 488 490
+ampliada,POST /documents/{document_id}/process,422,105 108 110 118 121 123 124 125 126 492
+ampliada,POST /financial/counterparties,201,147 149
+ampliada,POST /financial/counterparties,401,231
+ampliada,POST /financial/entries,201,12 14 147 150 151 153 154 155 444 446 447 448 449 450 451 452 453 455 500
+ampliada,POST /financial/entries,401,236
+ampliada,POST /financial/entries,403,459
+ampliada,POST /financial/entries/from-document/{document_id},201,148
+ampliada,POST /financial/entries/from-document/{document_id},401,232
+ampliada,POST /financial/entries/from-fiscal-document/{fiscal_document_id},201,152
+ampliada,POST /financial/entries/from-fiscal-document/{fiscal_document_id},401,233
+ampliada,POST /financial/entries/from-fiscal-document/{fiscal_document_id},409,152
+ampliada,POST /financial/entries/{entry_id}/cancel,200,150
+ampliada,POST /financial/entries/{entry_id}/cancel,401,234
+ampliada,POST /financial/entries/{entry_id}/settle,201,154
+ampliada,POST /financial/entries/{entry_id}/settle,401,235
+ampliada,POST /financial/entries/{entry_id}/settle,422,154
+ampliada,POST /financial/settlements/suggest,200,147
+ampliada,POST /financial/settlements/suggest,401,237
+ampliada,POST /financial/settlements/{settlement_id}/confirm,200,147
+ampliada,POST /financial/settlements/{settlement_id}/confirm,401,238
+ampliada,POST /financial/settlements/{settlement_id}/reject,401,239
+ampliada,POST /financial/settlements/{settlement_id}/reverse,200,147
+ampliada,POST /financial/settlements/{settlement_id}/reverse,401,240
+ampliada,POST /fiscal/findings/{finding_id}/dismiss,200,162
+ampliada,POST /fiscal/findings/{finding_id}/dismiss,401,241
+ampliada,POST /fiscal/findings/{finding_id}/dismiss,422,162
+ampliada,POST /fiscal/findings/{finding_id}/reopen,200,162
+ampliada,POST /fiscal/findings/{finding_id}/reopen,401,242
+ampliada,POST /fiscal/findings/{finding_id}/resolve,200,159
+ampliada,POST /fiscal/findings/{finding_id}/resolve,401,243
+ampliada,POST /fiscal/findings/{finding_id}/resolve,404,159
+ampliada,POST /fiscal/reconciliations,201,157 158 159 160 162
+ampliada,POST /fiscal/reconciliations,401,244
+ampliada,POST /fiscal/reconciliations,403,158
+ampliada,POST /fiscal/reconciliations,422,161
+ampliada,POST /integrations,201,351 352 353 358 359 361 362 363 364 365 366 503
+ampliada,POST /integrations,401,248
+ampliada,POST /integrations,403,360
+ampliada,POST /integrations,422,354 355 356 357
+ampliada,POST /integrations/{integration_id}/deactivate,200,352
+ampliada,POST /integrations/{integration_id}/deactivate,401,245
+ampliada,POST /integrations/{integration_id}/sync,200,353 359 361 365
+ampliada,POST /integrations/{integration_id}/sync,401,246
+ampliada,POST /integrations/{integration_id}/sync,409,352
+ampliada,POST /integrations/{integration_id}/sync,502,362 364
+ampliada,POST /integrations/{integration_id}/test,200,365
+ampliada,POST /integrations/{integration_id}/test,401,247
+ampliada,POST /integrations/{integration_id}/test,502,358
+ampliada,POST /reconciliations/,201,1 26 29 32 115 400 414 415 416 417 418 419 420 421 422 423 424 425 427 428 429 430 431 432 433 434 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 455 468 471 475 476 479
+ampliada,POST /reconciliations/,401,249
+ampliada,POST /reconciliations/,403,422
+ampliada,POST /reconciliations/,404,400 426 437
+ampliada,POST /reconciliations/,409,438 439
+ampliada,POST /reconciliations/,422,435 436
+ampliada,POST /reconciliations/,500,413
+ampliada,POST /reconciliations/{reconciliation_id}/manual-match,201,419 420
+ampliada,POST /reconciliations/{reconciliation_id}/manual-match,401,250
+ampliada,POST /reconciliations/{reconciliation_id}/manual-match,422,419
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,200,29 424 433 440 441 442 445 603
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,401,251
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,404,427 428
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/approve,422,32
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/reject,200,29 424 445 608
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/reject,401,252
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/reject,409,432 441 605
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/undo,200,420 421 445
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/undo,401,253
+ampliada,POST /reconciliations/{reconciliation_id}/matches/{match_id}/undo,409,421
+ampliada,POST /tax/guides,201,365
+ampliada,POST /tax/guides,401,254
+ampliada,POST /tax/guides,409,365
+ampliada,POST /tenants/{tenant_id}/invitations,201,369 458 459 460
+ampliada,POST /tenants/{tenant_id}/invitations,401,256
+ampliada,POST /tenants/{tenant_id}/invitations,403,460
+ampliada,POST /tenants/{tenant_id}/invitations,409,460
+ampliada,POST /tenants/{tenant_id}/invitations/{invitation_id}/revoke,200,460
+ampliada,POST /tenants/{tenant_id}/invitations/{invitation_id}/revoke,401,255
+ampliada,TRACE /ai-agent/ask,405,257
+ampliada,TRACE /ai-agent/capabilities,405,258
+ampliada,TRACE /ai-agent/conversations,405,260
+ampliada,TRACE /ai-agent/conversations/{conversation_id},405,259
+ampliada,TRACE /auth/change-password,405,261
+ampliada,TRACE /auth/invitations/accept,405,262
+ampliada,TRACE /auth/login,405,263
+ampliada,TRACE /auth/logout,405,265
+ampliada,TRACE /auth/logout-all,405,264
+ampliada,TRACE /auth/me,405,266
+ampliada,TRACE /auth/password-reset/confirm,405,267
+ampliada,TRACE /auth/password-reset/request,405,268
+ampliada,TRACE /auth/refresh,405,269
+ampliada,TRACE /auth/register,405,270
+ampliada,TRACE /auth/sessions,405,272
+ampliada,TRACE /auth/sessions/{session_id},405,271
+ampliada,TRACE /bank-accounts/,405,273
+ampliada,TRACE /bank-accounts/{bank_account_id},405,275
+ampliada,TRACE /bank-accounts/{bank_account_id}/deactivate,405,274
+ampliada,TRACE /billing/plans,405,276
+ampliada,TRACE /billing/stripe/webhook,405,277
+ampliada,TRACE /billing/tenants/{tenant_id}/subscription,405,282
+ampliada,TRACE /billing/tenants/{tenant_id}/subscription/cancel,405,278
+ampliada,TRACE /billing/tenants/{tenant_id}/subscription/change-plan,405,279
+ampliada,TRACE /billing/tenants/{tenant_id}/subscription/payment-method,405,280
+ampliada,TRACE /billing/tenants/{tenant_id}/subscription/resume,405,281
+ampliada,TRACE /billing/webhook,405,283
+ampliada,TRACE /companies/,405,284
+ampliada,TRACE /companies/{company_id},405,286
+ampliada,TRACE /companies/{company_id}/deactivate,405,285
+ampliada,TRACE /dashboard,405,287
+ampliada,TRACE /documents/,405,288
+ampliada,TRACE /documents/upload,405,289
+ampliada,TRACE /documents/{document_id},405,296
+ampliada,TRACE /documents/{document_id}/confirm,405,290
+ampliada,TRACE /documents/{document_id}/discard-extraction,405,291
+ampliada,TRACE /documents/{document_id}/download,405,292
+ampliada,TRACE /documents/{document_id}/extraction,405,293
+ampliada,TRACE /documents/{document_id}/process,405,294
+ampliada,TRACE /documents/{document_id}/processing-runs,405,295
+ampliada,TRACE /financial/counterparties,405,298
+ampliada,TRACE /financial/counterparties/{counterparty_id},405,297
+ampliada,TRACE /financial/entries,405,304
+ampliada,TRACE /financial/entries/from-document/{document_id},405,299
+ampliada,TRACE /financial/entries/from-fiscal-document/{fiscal_document_id},405,300
+ampliada,TRACE /financial/entries/{entry_id},405,303
+ampliada,TRACE /financial/entries/{entry_id}/cancel,405,301
+ampliada,TRACE /financial/entries/{entry_id}/settle,405,302
+ampliada,TRACE /financial/recurring-expenses,405,305
+ampliada,TRACE /financial/settlements,405,310
+ampliada,TRACE /financial/settlements/suggest,405,306
+ampliada,TRACE /financial/settlements/{settlement_id}/confirm,405,307
+ampliada,TRACE /financial/settlements/{settlement_id}/reject,405,308
+ampliada,TRACE /financial/settlements/{settlement_id}/reverse,405,309
+ampliada,TRACE /financial/summary,405,311
+ampliada,TRACE /financial/upcoming,405,312
+ampliada,TRACE /fiscal/documents,405,314
+ampliada,TRACE /fiscal/documents/{fiscal_document_id},405,313
+ampliada,TRACE /fiscal/findings,405,318
+ampliada,TRACE /fiscal/findings/{finding_id}/dismiss,405,315
+ampliada,TRACE /fiscal/findings/{finding_id}/reopen,405,316
+ampliada,TRACE /fiscal/findings/{finding_id}/resolve,405,317
+ampliada,TRACE /fiscal/reconciliations,405,319
+ampliada,TRACE /health,405,321
+ampliada,TRACE /health/ready,405,320
+ampliada,TRACE /integrations,405,328
+ampliada,TRACE /integrations/providers,405,322
+ampliada,TRACE /integrations/{integration_id},405,327
+ampliada,TRACE /integrations/{integration_id}/deactivate,405,323
+ampliada,TRACE /integrations/{integration_id}/logs,405,324
+ampliada,TRACE /integrations/{integration_id}/sync,405,325
+ampliada,TRACE /integrations/{integration_id}/test,405,326
+ampliada,TRACE /legal/terms,405,329
+ampliada,TRACE /reconciliations/,405,330
+ampliada,TRACE /reconciliations/open-items,405,331
+ampliada,TRACE /reconciliations/{reconciliation_id},405,337
+ampliada,TRACE /reconciliations/{reconciliation_id}/manual-match,405,332
+ampliada,TRACE /reconciliations/{reconciliation_id}/matches,405,336
+ampliada,TRACE /reconciliations/{reconciliation_id}/matches/{match_id}/approve,405,333
+ampliada,TRACE /reconciliations/{reconciliation_id}/matches/{match_id}/reject,405,334
+ampliada,TRACE /reconciliations/{reconciliation_id}/matches/{match_id}/undo,405,335
+ampliada,TRACE /reports,405,339
+ampliada,TRACE /reports/{report_key},405,338
+ampliada,TRACE /tax/cbs/summary,405,340
+ampliada,TRACE /tax/guides,405,341
+ampliada,TRACE /tax/records,405,342
+ampliada,TRACE /tenants/{tenant_id}/audit-logs,405,343
+ampliada,TRACE /tenants/{tenant_id}/invitations,405,345
+ampliada,TRACE /tenants/{tenant_id}/invitations/{invitation_id}/revoke,405,344
+ampliada,TRACE /tenants/{tenant_id}/members,405,347
+ampliada,TRACE /tenants/{tenant_id}/members/{membership_id},405,346
+ampliada,TRACE /transactions/,405,348
+ampliada,TRACE /transactions/summary,405,349
+reproducao,PATCH /financial/counterparties/{counterparty_id},200,149
+reproducao,PATCH /financial/counterparties/{counterparty_id},422,149
+reproducao,POST /financial/counterparties,201,149
+reteste,GET /financial/entries/{entry_id},200,149
+reteste,GET /financial/settlements,200,149
+reteste,PATCH /financial/counterparties/{counterparty_id},200,149
+reteste,PATCH /financial/counterparties/{counterparty_id},404,149
+reteste,PATCH /financial/counterparties/{counterparty_id},422,149
+reteste,POST /documents/upload,201,149
+reteste,POST /documents/{document_id}/process,200,149
+reteste,POST /financial/counterparties,201,149
+reteste,POST /financial/entries,201,149
+reteste,POST /financial/settlements/suggest,200,149
+reteste,POST /financial/settlements/{settlement_id}/reject,200,149

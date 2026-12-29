@@ -63,6 +63,7 @@ def br(value) -> str:
 # ------------------------------------------------------------------ regras
 
 INTENTS = [
+    ("monthly_reconciliation_rate", [r"taxa.*concili", r"percentual.*concili", r"porcentagem.*concili"]),
     ("payments_without_invoice", [r"sem (nota|nf)", r"pagamentos? sem", r"sem documento fiscal"]),
     ("invoices_without_payment", [r"notas? (sem|nao) (pag|receb)", r"nf.* sem pagamento", r"notas? em aberto"]),
     ("cbs_status", [r"\bcbs\b", r"receita federal", r"debitos? (fiscais|tributarios)", r"imposto", r"tribut", r"\bdarf\b", r"guia"]),
@@ -110,7 +111,7 @@ def detect_intents(question: str) -> list[tuple[str, dict]]:
     for name in found[:3]:
         accepted = {
             "entries_due": ("days", "kind"), "overdue_entries": ("kind",),
-            "month_comparison": ("month",),
+            "month_comparison": ("month",), "monthly_reconciliation_rate": ("month",),
         }.get(name, ())
         result.append((name, {k: v for k, v in args.items() if k in accepted}))
     return result
@@ -124,6 +125,13 @@ def _lines(items, formatter, limit=10) -> list[str]:
 
 
 def format_tool(name: str, data: dict) -> str:
+    if name == "monthly_reconciliation_rate":
+        if data["reconciliation_rate"] is None:
+            return f"Não há transações do extrato em {data['month']} para calcular a taxa."
+        rate = data["reconciliation_rate"].replace(".", ",")
+        return (f"{data['month']}: taxa de conciliação {rate}% "
+                f"({data['reconciled']} de {data['bank_transactions']} transações confirmadas); "
+                f"{data['pending']} pendentes, das quais {data['divergent_transactions']} com divergência.")
     if name == "unreconciled_transactions":
         if not data["total"]:
             return "Não há transações pendentes de conciliação."

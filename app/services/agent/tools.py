@@ -54,6 +54,18 @@ def _parse_month(value: str | None) -> date:
     return financial.today().replace(day=1)
 
 
+def monthly_reconciliation_rate(db: Session, company, month=None, **_) -> dict:
+    """Usa a mesma definição e o mesmo recorte do dashboard."""
+    from app.services.reports.builders import bank_reconciliation_metrics
+
+    reference = _parse_month(month)
+    start, end = _month_bounds(reference)
+    if start <= financial.today() <= end:
+        end = financial.today()
+    return {"month": start.strftime("%Y-%m"),
+            **bank_reconciliation_metrics(db, company.id, start, end)}
+
+
 def unreconciled_transactions(db: Session, company, source: str | None = None, **_) -> dict:
     confirmed = transaction_ids_by_status(company.id, CONFIRMED_STATUSES)
     sources = [DocumentSource(source)] if source in ("bank", "accounting") else [DocumentSource.bank, DocumentSource.accounting]
@@ -280,6 +292,10 @@ def financial_overview(db: Session, company, **_) -> dict:
 
 
 TOOLS = {
+    "monthly_reconciliation_rate": (
+        monthly_reconciliation_rate, "Taxa de conciliação confirmada e transações do extrato no mês.",
+        {"month": {"type": ["string", "null"]}},
+    ),
     "unreconciled_transactions": (
         unreconciled_transactions,
         "Transações de extrato ou contabilidade ainda não conciliadas.",

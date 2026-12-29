@@ -18,6 +18,11 @@ from app.security import (
 
 PASSWORD = "SenhaForte123"
 
+def legal_acceptance():
+    from app.services.legal import legal_document
+    return {"accept_terms": True, "terms_version": legal_document()["version"]}
+
+
 
 def make_cnpj() -> str:
     base = f"{uuid.uuid4().int % 10**8:08d}0001"

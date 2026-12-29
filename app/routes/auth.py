@@ -57,6 +57,7 @@ from app.security import (
     new_opaque_token,
 )
 from app.services import mailer, sessions
+from app.services.legal import require_acceptance, record_acceptance
 from app.services.billing import check_quota, requires_payment, start_trial
 from app.services.sessions import issue_tokens
 
@@ -79,6 +80,7 @@ def register_tenant(
     db: Session = Depends(get_db)
 ):
 
+    legal = require_acceptance(data.accept_terms, data.terms_version)
     email = str(data.email).lower()
 
 
@@ -146,6 +148,8 @@ def register_tenant(
             details={"tenant_type": tenant.tenant_type},
         )
 
+        record_acceptance(db, user_id=user.id, tenant_id=tenant.id,
+                          company_id=company.id if company else None, document=legal, source="registration")
         db.commit()
 
 
@@ -469,6 +473,9 @@ def accept_invitation(
     else:
         if not data.full_name or not data.password:
             raise HTTPException(status_code=422, detail="Informe nome e senha para criar a conta.")
+
+    legal = require_acceptance(data.accept_terms, data.terms_version)
+    if user is None:
         user = User(full_name=data.full_name.strip(), email=invitation.email,
                     hashed_password=hash_password(data.password))
         db.add(user)
@@ -498,6 +505,8 @@ def accept_invitation(
     invitation.accepted_at = now
     record_event(db, action="invitation.accepted", actor_user_id=user.id, tenant_id=invitation.tenant_id,
                  entity_type="invitation", entity_id=invitation.id, details={"role": invitation.role})
+    record_acceptance(db, user_id=user.id, tenant_id=invitation.tenant_id,
+                      document=legal, source="invitation")
     tokens, _ = issue_tokens(db, user, request)
     db.commit()
     return tokens

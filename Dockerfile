@@ -27,6 +27,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # Usuario sem privilegios. O codigo pertence ao root (somente leitura
 # para a aplicacao); apenas o armazenamento de documentos e gravavel.
+# Validador JPEG/PNG, atualizado pelo repositório da distribuição.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends imagemagick \
+ && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system app \
  && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app \
  && mkdir -p /data/storage \

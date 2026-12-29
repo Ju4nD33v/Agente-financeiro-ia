@@ -346,3 +346,18 @@ def test_card_upgrade_requires_paid_invoice_with_new_price(client, subscribed, s
     db.refresh(subscription)
     assert db.get(Plan, subscription.plan_id).code == "professional"
     assert client.get("/ai-agent/capabilities", headers=account.company_headers()).status_code == 200
+
+
+def test_payment_method_portal_is_owner_only_and_uses_existing_customer(client, subscribed, stripe_settings, monkeypatch, factory):
+    account, _ = subscribed("professional", provider="stripe", external_customer_id="cus_test_portal")
+    path = f"/billing/tenants/{account.tenant.id}/subscription/payment-method"
+    def request(method, path, *, data=None, **kwargs):
+        assert method == "POST" and path == "billing_portal/sessions"
+        assert data["customer"] == "cus_test_portal"
+        assert data["flow_data[type]"] == "payment_method_update"
+        return {"url": "https://billing.stripe.com/test"}
+    monkeypatch.setattr(stripe, "request", request)
+    admin = factory.member(account.tenant, role="admin")
+    assert client.post(path, headers=admin.headers).status_code == 403
+    response = client.post(path, headers=account.headers)
+    assert response.status_code == 200 and response.json()["redirect_url"] == "https://billing.stripe.com/test"

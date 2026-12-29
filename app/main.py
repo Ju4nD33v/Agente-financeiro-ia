@@ -1,7 +1,8 @@
 import logging
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -25,6 +26,7 @@ from app.routes.companies import router as companies_router
 from app.routes.fiscal import router as fiscal_router
 from app.routes.financial import router as financial_router
 from app.routes.integrations import router as integrations_router
+from app.routes.legal import router as legal_router
 from app.routes.tax import router as tax_router
 from app.routes.reconciliations import router as reconciliations_router
 from app.routes.reports import router as reports_router
@@ -52,17 +54,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.limiter = limiter
     application.add_exception_handler(RateLimitExceeded, rate_limit_exceeded)
 
+    @application.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        # O formato padrão do Pydantic pode repetir senhas, tokens ou o
+        # payload inteiro em "input". Devolva só localização e mensagem.
+        detail = [{"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+                  for error in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": detail})
+
     # Middlewares: o ultimo registrado e o mais externo.
     # Disponibiliza IP e user-agent para o registro de auditoria.
     application.middleware("http")(audit_request_context)
-    application.middleware("http")(security_headers(settings))
-    # request_id, log de acesso e resposta generica para erros.
+    # request_id, log de acesso e resposta genérica para erros.
     application.middleware("http")(request_context)
-    # CORS por fora de tudo: inclusive respostas de erro levam os cabecalhos.
+    # CORS também cobre erros tratados; segurança por fora inclui 500 e preflight.
     add_cors(application, settings)
+    application.middleware("http")(security_headers(settings))
 
     application.include_router(documents.router)
     application.include_router(auth_router)
+    application.include_router(legal_router)
     application.include_router(companies_router)
     application.include_router(reconciliations_router)
     application.include_router(transactions_router)

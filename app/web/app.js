@@ -303,6 +303,7 @@ async function api(path, { method = "GET", body, form, company = true, raw = fal
       ? "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."
       : detail?.message || detail || `Erro ${response.status}`);
     error.status = response.status;
+    error.code = data.detail?.code;
     throw error;
   }
   return data;
@@ -617,7 +618,7 @@ function submitter(handler) {
     if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
     try { await handler(formValues(event.target), event.target); }
     catch (error) { toast(error.message, true); throw error; }
-    finally { if (button) { button.disabled = false; button.removeAttribute("aria-busy"); } for (const b of dismiss) b.disabled = false; }
+    finally { if (button) { button.disabled = button.dataset.blocked === "true"; button.removeAttribute("aria-busy"); } for (const b of dismiss) b.disabled = false; }
   };
 }
 // Variante que não propaga o erro (formulários fora de modal).
@@ -634,13 +635,92 @@ function pageLogin() {
     [h("a", { href: "#/cadastro" }, "Criar conta"), " · ", h("a", { href: "#/esqueci-senha" }, "Esqueci a senha")]);
 }
 
+// O servidor é a fonte da versão dos documentos. Não habilitar cadastro
+// até carregar o texto; nenhuma opção de aceite vem marcada.
+function legalConsent(submit) {
+  const check = h("input", { type: "checkbox", name: "accept_terms", required: true, disabled: true, id: "legal-accept" });
+  const version = h("input", { type: "hidden", name: "terms_version" });
+  const status = h("p", { class: "small muted", role: "status" }, "Carregando os termos…");
+  let documentData = null;
+  const read = h("button", { type: "button", class: "legal-link", disabled: true, onclick: () => showLegal(documentData, read) },
+    "Ler Termos de Uso e Aviso de Privacidade");
+  const retry = h("button", { type: "button", class: "small", hidden: true, onclick: load }, "Tentar novamente");
+  const view = h("section", { class: "legal-consent", "aria-label": "Termos de cadastro" },
+    read, h("div", { class: "legal-check" }, check,
+      h("label", { for: "legal-accept" }, "Li e aceito os Termos de Uso e declaro ciência do Aviso de Privacidade.")),
+    version, status, retry);
+
+  async function load() {
+    check.checked = false; check.disabled = true; submit.disabled = true; submit.dataset.blocked = "true"; read.disabled = true;
+    retry.hidden = true; version.value = ""; status.textContent = "Carregando os termos…";
+    try {
+      documentData = await api("/legal/terms", { company: false });
+      version.value = documentData.version; read.disabled = false;
+      if (!documentData.registration_available) {
+        status.textContent = "Cadastro comercial indisponível: termos em revisão.";
+        return;
+      }
+      check.disabled = false; submit.disabled = false; submit.dataset.blocked = "false";
+      status.textContent = documentData.draft
+        ? "Minuta para ambiente de teste; não é uma publicação comercial."
+        : "Obrigatório para continuar. Você pode ler e salvar uma cópia.";
+    } catch {
+      status.textContent = "Não foi possível carregar os termos. Tente novamente.";
+      retry.hidden = false;
+    }
+  }
+  void load();
+  return { view, reload: load };
+}
+
+function showLegal(d, opener) {
+  if (!d) return;
+  const close = () => dialog.close();
+  const provider = d.provider;
+  const legalSections = sections => sections.map(section =>
+    h("section", { class: "legal-section" }, h("h3", {}, section.title), h("p", {}, section.body)));
+  const saveCopy = () => {
+    const lines = [d.title, "Versão: " + d.version, "SHA-256: " + d.sha256,
+      d.draft ? "MINUTA — ambiente de teste" : "", "",
+      "Fornecedor: " + provider.legal_name, "CNPJ: " + provider.cnpj, "Endereço: " + provider.address,
+      "Suporte: " + provider.support_email, "Privacidade: " + provider.privacy_email, "",
+      "TERMOS DE USO", ...d.terms.flatMap(x => [x.title, x.body, ""]),
+      "AVISO DE PRIVACIDADE", ...d.privacy.flatMap(x => [x.title, x.body, ""])];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }));
+    const link = h("a", { href: url, download: "concilia-ia-termos-" + d.revision + ".txt" });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Cópia dos termos preparada.");
+  };
+  const title = h("h2", { id: "legal-title", tabindex: "-1" }, "Termos de Uso e Aviso de Privacidade");
+  const dialog = h("dialog", { class: "modal legal-modal", "aria-labelledby": "legal-title", onclose: () => {
+    dialog.remove(); if (opener.isConnected) opener.focus();
+  } },
+    h("header", { class: "legal-header" }, title, h("button", { type: "button", class: "ghost", "aria-label": "Fechar termos", onclick: close }, icon("x"))),
+    h("div", { class: "legal-body", tabindex: "0", "aria-label": "Conteúdo dos termos" },
+      d.draft ? h("p", { class: "legal-draft", role: "note" }, "Minuta para demonstração. Publicação comercial depende de identificação e revisão jurídica.") : null,
+      h("p", { class: "small muted" }, "Revisão: " + d.revision),
+      h("dl", { class: "legal-provider" }, h("dt", {}, "Fornecedor"), h("dd", {}, provider.legal_name),
+        h("dt", {}, "CNPJ"), h("dd", {}, provider.cnpj), h("dt", {}, "Endereço"), h("dd", {}, provider.address),
+        h("dt", {}, "Suporte"), h("dd", {}, provider.support_email), h("dt", {}, "Privacidade"), h("dd", {}, provider.privacy_email)),
+      h("h2", {}, "Termos de Uso"), legalSections(d.terms),
+      h("h2", {}, "Aviso de Privacidade"), legalSections(d.privacy),
+      h("p", { class: "small muted legal-version" }, "Versão: " + d.version)),
+    h("footer", { class: "legal-footer" }, h("button", { type: "button", onclick: saveCopy }, icon("download"), "Salvar uma cópia"),
+      h("button", { type: "button", class: "primary", onclick: close }, "Voltar ao cadastro")));
+  document.body.append(dialog); dialog.showModal(); title.focus();
+}
+
 function pageRegister() {
+  const submit = h("button", { class: "primary", type: "submit", disabled: true }, "Criar conta e iniciar teste grátis");
+  const consent = legalConsent(submit);
   const profile = h("div", { class: "profile-choice", role: "status" }, h("strong", {}, "Escritório de contabilidade"), "Cadastre clientes e acompanhe cada empresa em um contexto separado.");
   const companyFields = h("div", { hidden: true },
     field("Razão social", h("input", { name: "company_legal_name", disabled: true })),
     field("CNPJ", h("input", { name: "company_cnpj", disabled: true })));
   return authCard("Criar conta", "Comece o período de teste grátis.", h("form", { onsubmit: onForm(async (data) => {
-    await api("/auth/register", { method: "POST", body: data, company: false });
+    try { await api("/auth/register", { method: "POST", body: data, company: false }); }
+    catch (error) { if (error.code === "terms_version_mismatch") void consent.reload(); throw error; }
     setTokens(await api("/auth/login", { method: "POST", body: { email: data.email, password: data.password }, company: false }));
     state.me = null; location.hash = "#/painel";
   }) },
@@ -657,8 +737,7 @@ function pageRegister() {
       } } },
       h("option", { value: "accounting_office" }, "Escritório de contabilidade"),
       h("option", { value: "direct_company" }, "Empresa"))),
-    profile, companyFields,
-    h("button", { class: "primary", type: "submit" }, "Criar conta e iniciar teste grátis")),
+    profile, companyFields, consent.view, submit),
     [h("a", { href: "#/login" }, "Já tenho conta")]);
 }
 
@@ -679,14 +758,17 @@ function pageReset(params) {
 }
 
 function pageInvitation(params) {
+  const submit = h("button", { class: "primary", type: "submit", disabled: true }, "Entrar na organização");
+  const consent = legalConsent(submit);
   return authCard("Aceitar convite", "Se você já tem conta com este e-mail, entre primeiro e abra o link novamente.",
     h("form", { onsubmit: onForm(async (data) => {
-      setTokens(await api("/auth/invitations/accept", { method: "POST", body: { token: params.get("token"), ...data }, company: false }));
+      try { setTokens(await api("/auth/invitations/accept", { method: "POST", body: { token: params.get("token"), ...data }, company: false })); }
+      catch (error) { if (error.code === "terms_version_mismatch") void consent.reload(); throw error; }
       state.me = null; location.hash = "#/painel"; render();
     }) },
       field("Seu nome", h("input", { name: "full_name" })),
       field("Crie uma senha", h("input", { name: "password", type: "password", minlength: 8 })),
-      h("button", { class: "primary", type: "submit" }, "Entrar na organização")), [h("a", { href: "#/login" }, "Entrar")]);
+      consent.view, submit), [h("a", { href: "#/login" }, "Entrar")]);
 }
 
 // ------------------------------------------------------------------ dashboard
@@ -703,13 +785,13 @@ async function pageDashboard() {
   const pending = r.pending - divergent;
 
   const alerts = notificationsFrom(d);
-  const quick = [...(isOffice() ? [["building", "Carteira de clientes", "#/empresas"]] : []), ["upload", "Enviar documento", "#/documentos"], ["play", "Executar conciliação", "#/conciliacao?executar=1"],
+  const quick = [...(isOffice() ? [["building", "Carteira de clientes", "#/empresas"]] : []), ...(canWrite() ? [["upload", "Enviar documento", "#/documentos"], ["play", "Executar conciliação", "#/conciliacao?executar=1"]] : [["file", "Ver documentos", "#/documentos"]]),
     ["sparkles", "Perguntar à IA", "#/assistente"], ["download", "Gerar relatório", "#/relatorios"]];
 
   return h("div", {},
     pageHead("Dashboard", isOffice() ? "Acompanhe a conciliação, o caixa e as pendências do cliente selecionado." : "Visão geral da conciliação, do caixa e das pendências da empresa.",
       h("button", { onclick: () => { location.hash = "#/relatorios"; } }, icon("download"), "Exportar"),
-      h("button", { class: "primary", onclick: () => { location.hash = "#/conciliacao?executar=1"; } }, icon("play"), "Executar conciliação")),
+      canWrite() ? h("button", { class: "primary", onclick: () => { location.hash = "#/conciliacao?executar=1"; } }, icon("play"), "Executar conciliação") : null),
     h("section", { class: "dashboard-intro", "aria-label": "Contexto financeiro atual" },
       h("div", { class: "intro-main" }, h("div", { class: "intro-label" }, icon(isOffice() ? "users" : "building"), isOffice() ? "Ambiente contábil" : "Ambiente empresarial"),
         h("h2", {}, selectedCompany()?.trade_name || selectedCompany()?.legal_name || "Empresa"), h("p", {}, isOffice() ? "Os indicadores abaixo pertencem exclusivamente ao cliente selecionado." : "Seus indicadores, conciliações e pendências em um único lugar.")),
@@ -924,11 +1006,12 @@ async function pageDocuments(params) {
 async function reviewExtraction(doc) {
   const extraction = await api(`/documents/${doc.id}/extraction`);
   const text = h("textarea", { name: "payload", rows: 16, class: "mono" }, JSON.stringify({
-    transactions: extraction.transactions || [], fiscal_documents: extraction.fiscal_documents || [] }, null, 2));
-  modal(`Conferência: ${doc.original_name}`, h("div", {},
+    transactions: extraction.pending_transactions || [], fiscal_documents: extraction.pending_fiscal_documents || [] }, null, 2));
+  const closeReview = modal(`Conferência: ${doc.original_name}`, h("div", {},
     h("p", { class: "muted small" }, (extraction.issues || []).join(" ") || "Revise os dados extraídos antes de confirmar."), text,
     h("button", { type: "button", class: "danger", onclick: async () => {
-      await api(`/documents/${doc.id}/discard-extraction`, { method: "POST" }); document.querySelector(".modal-back").remove(); render();
+      try { await api(`/documents/${doc.id}/discard-extraction`, { method: "POST" }); closeReview(); toast("Extração descartada."); render(); }
+      catch (error) { toast(error.message, true); }
     } }, "Descartar extração")), {
     submitLabel: "Confirmar dados", wide: true,
     onSubmit: async () => {
@@ -1313,14 +1396,14 @@ async function pageFiscal() {
       kpi("alert", "red", "Pendências altas", num((bySeverity.high || 0) + (bySeverity.critical || 0))),
       kpi("clock", "amber", "Pendências médias", num(bySeverity.medium)),
       kpi("check", "green", "Pendências baixas", num(bySeverity.low))),
-    card(heading("Executar conciliação"), runForm),
+    canWrite() ? card(heading("Executar conciliação"), runForm) : null,
     card(heading("Pendências em aberto", h("span", { class: "chip tone-red" }, num(findings.length))), table([
       { label: "Gravidade", render: (f) => chip(f.severity) },
       { label: "Pendência", render: (f) => h("div", {}, h("strong", {}, f.title), h("div", { class: "small muted" }, f.explanation)) },
       { label: "Data", render: (f) => dateBR(f.reference_date) },
       { label: "Valor", num: true, render: (f) => brl(f.amount) },
-      { label: "", render: (f) => h("div", { class: "actions" }, h("button", { class: "small", onclick: decide(f, "resolve") }, "Resolver"),
-        h("button", { class: "small danger", onclick: decide(f, "dismiss") }, "Descartar")) },
+      { label: "", render: (f) => canWrite() ? h("div", { class: "actions" }, h("button", { class: "small", onclick: decide(f, "resolve") }, "Resolver"),
+        h("button", { class: "small danger", onclick: decide(f, "dismiss") }, "Descartar")) : null },
     ], findings, "Nenhuma pendência fiscal em aberto.")),
     card(heading("Notas fiscais"), table([
       { label: "Emissão", render: (d) => dateBR(d.issue_date) },
@@ -1347,17 +1430,18 @@ async function pageTax() {
 
   return h("div", {},
     pageHead("Receita Federal", "Débitos, créditos e pagamentos de CBS consultados na Receita Federal.",
-      rf ? h("button", { class: "primary", onclick: async () => {
+      rf && canWrite() ? h("button", { class: "primary", onclick: async () => {
         try { const r = await api(`/integrations/${rf.id}/sync`, { method: "POST" });
           toast(`Consulta concluída: ${r.created} novo(s), ${r.updated} atualizado(s).`); render(); } catch (e) { toast(e.message, true); }
       } }, icon("refresh"), "Consultar agora")
-        : h("button", { class: "primary", onclick: () => { location.hash = "#/configuracoes?aba=integracoes"; } }, icon("plug"), "Conectar")),
+        : !rf && isAdmin() ? h("button", { class: "primary", onclick: () => { location.hash = "#/configuracoes?aba=integracoes"; } }, icon("plug"), "Conectar") : null),
     h("div", { class: "status-card", style: "margin-bottom:16px" },
       h("div", { class: "ico" }, icon("landmark", 28)),
       h("div", { class: "grow" }, h("strong", {}, connected ? "Conectado à Receita Federal" : rf ? "Conexão com problema" : "Não conectado"),
         h("div", { class: "small" }, rf ? `${rf.name} · última consulta: ${dateTimeBR(rf.last_sync_at)}${rf.last_error ? " · " + rf.last_error : ""}`
           : "Cadastre a integração da Receita Federal (CBS) em Configurações › Integrações.")),
       chip(connected ? "active" : rf ? "error" : "pending", connected ? "Conectado" : rf ? "Verificar" : "Pendente")),
+    integrations.some(i => i.provider === "receita_federal_cbs" && i.config?.sandbox) ? h("p", { class: "legal-draft" }, "Atenção: existem integrações da CBS em modo demonstração. Dados e guias simulados não são documentos oficiais.") : null,
     h("div", { class: "grid kpis" },
       kpi("alert", "red", "Débitos CBS em aberto", brl(totals.open_debits)),
       kpi("arrowUp", "green", "Créditos CBS", brl(totals.credits)),
@@ -1377,7 +1461,7 @@ async function pageTax() {
       { label: "Identificador", key: "external_id" },
       { label: "Vencimento", render: (r) => dateBR(r.due_date) },
       { label: "Valor", num: true, render: (r) => h("strong", {}, brl(r.amount)) },
-      { label: "", render: (r) => h("button", { class: "small", onclick: async () => {
+      { label: "", render: (r) => canWrite() ? h("button", { class: "small", onclick: async () => {
         try {
           const result = await api("/tax/guides", { method: "POST", body: { debit_ids: [r.id] } });
           toast(`Guia ${result.guide.external_id} gerada.`);
@@ -1387,7 +1471,7 @@ async function pageTax() {
           }
           render();
         } catch (e) { toast(e.message, true); }
-      } }, icon("download"), "Gerar guia") },
+      } }, icon("download"), "Gerar guia") : null },
     ], debits, "Nenhum débito em aberto.")));
 }
 
@@ -1395,7 +1479,7 @@ async function pageTax() {
 
 const SUGGESTIONS = ["Qual é a taxa de conciliação deste mês?", "Quais contas vencem nos próximos 7 dias?",
   "Quais são as divergências de conciliação em aberto?", "Quanto tenho de CBS em aberto?",
-  "Quais pendências fiscais estão em aberto?", "Qual foi o fluxo de caixa dos últimos meses?"];
+  "Quais pagamentos estão sem nota fiscal?", "Qual foi o fluxo de caixa dos últimos meses?"];
 
 async function pageAgent() {
   const capabilities = await api("/ai-agent/capabilities");
@@ -1639,18 +1723,19 @@ async function settingsIntegrations() {
         h("div", { class: "ico tone-blue" }, icon(PROVIDER_ICON[p.provider] || "plug", 20)),
         h("div", { class: "grow" }, h("strong", {}, p.name),
           h("div", { class: "small", style: "margin:6px 0 10px" }, existing.length ? chip("active", `${existing.length} conectada(s)`) : chip("pending", "Não conectado")),
-          h("button", { class: "small" + (existing.length ? "" : " primary"), onclick: connect(p) }, icon("plus"), existing.length ? "Adicionar" : "Conectar"))));
+          isAdmin() ? h("button", { class: "small" + (existing.length ? "" : " primary"), onclick: connect(p) }, icon("plus"), existing.length ? "Adicionar" : "Conectar") : null)));
     })),
     card(heading("Integrações cadastradas"), table([
-      { label: "Nome", render: (i) => h("div", {}, h("strong", {}, i.name), h("div", { class: "small muted" },
+      { label: "Nome", render: (i) => h("div", {}, h("strong", {}, i.name), i.config?.sandbox ? h("span", { class: "chip tone-amber" }, "Simulado") : null, h("div", { class: "small muted" },
         (providers.find((p) => p.provider === i.provider) || {}).name || i.provider)) },
       { label: "Situação", render: (i) => chip(i.status) },
       { label: "Última sincronização", render: (i) => i.last_sync_at ? h("div", {}, dateTimeBR(i.last_sync_at), " ", chip(i.last_sync_status)) : "—" },
       { label: "Erro", render: (i) => h("span", { class: "small down" }, i.last_error || "") },
-      { label: "", render: (i) => i.status === "inactive" ? null : h("div", { class: "actions" }, action(i, "test", "Testar"), action(i, "sync", "Sincronizar"),
-        h("button", { class: "small danger", onclick: async () => {
-          if (confirm("Desativar e apagar as credenciais?")) { await api(`/integrations/${i.id}/deactivate`, { method: "POST" }); render(); }
-        } }, "Desativar")) },
+      { label: "", render: (i) => i.status === "inactive" || !canWrite() ? null : h("div", { class: "actions" }, action(i, "test", "Testar"), action(i, "sync", "Sincronizar"),
+        isAdmin() ? h("button", { class: "small danger", onclick: async () => {
+          if (!confirm("Desativar e apagar as credenciais?")) return;
+          try { await api(`/integrations/${i.id}/deactivate`, { method: "POST" }); render(); } catch (error) { toast(error.message, true); }
+        } }, "Desativar") : null) },
     ], integrations, "Nenhuma integração cadastrada.")));
 }
 
@@ -1689,7 +1774,7 @@ async function settingsTeam() {
       { label: "E-mail", key: "email" }, { label: "Perfil", render: (i) => ROLE_LABEL[i.role] || i.role },
       { label: "Expira em", render: (i) => dateBR(i.expires_at) },
       { label: "", render: (i) => h("button", { class: "small", onclick: async () => {
-        await api(`/tenants/${tenant}/invitations/${i.id}/revoke`, { method: "POST", company: false }); render();
+        try { await api(`/tenants/${tenant}/invitations/${i.id}/revoke`, { method: "POST", company: false }); render(); } catch(error) { toast(error.message, true); }
       } }, "Revogar") },
     ], invitations, "Nenhum convite pendente.")));
 }
@@ -1706,7 +1791,7 @@ async function settingsSecurity() {
       h("button", { class: "primary", type: "submit" }, icon("lock"), "Alterar senha"))),
     card(heading("Sessões ativas", h("button", { class: "small danger", onclick: async () => {
       if (!confirm("Encerrar todas as sessões, inclusive esta?")) return;
-      await api("/auth/logout-all", { method: "POST", company: false }); logoutLocal(); location.hash = "#/login";
+      try { await api("/auth/logout-all", { method: "POST", company: false }); logoutLocal(); location.hash = "#/login"; } catch(error) { toast(error.message, true); }
     } }, "Encerrar todas")), sessions.length ? sessions.map((x) => h("div", { class: "list-item" },
       h("div", { class: "file-ico tone-blue" }, icon("lock")),
       h("div", { class: "grow" }, h("div", { class: "title" }, x.user_agent || "Navegador desconhecido"),

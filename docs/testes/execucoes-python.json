@@ -1,0 +1,31 @@
+{
+  "inicial": {
+    "utc": "2026-12-29T16:29:48.404551+00:00",
+    "exit_code": 0,
+    "cases": {
+      "passed": 623
+    }
+  },
+  "ampliada": {
+    "utc": "2026-12-29T16:35:26.460831+00:00",
+    "exit_code": 1,
+    "cases": {
+      "passed": 630,
+      "failed": 1
+    }
+  },
+  "reproducao": {
+    "utc": "2026-12-29T16:34:34.250405+00:00",
+    "exit_code": 1,
+    "cases": {
+      "failed": 1
+    }
+  },
+  "reteste": {
+    "utc": "2026-12-29T16:34:58.679050+00:00",
+    "exit_code": 0,
+    "cases": {
+      "passed": 1
+    }
+  }
+}

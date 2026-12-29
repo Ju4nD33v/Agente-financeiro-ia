@@ -25,7 +25,9 @@ async function test() {
   const freshDate = date => date.toISOString().slice(0, 10);
   try {
     const credentials = {email: randomUUID() + "@example.com", password: "Teste!" + randomUUID()};
+    const terms = await call("get", "/legal/terms");
     const registered = await call("post", "/auth/register", {data:{
+      accept_terms:true, terms_version:terms.version,
       ...credentials, full_name: "Cliente Demo", tenant_name: "Aurora Demo",
       tenant_type: "direct_company", company_legal_name: "Aurora Comércio — demonstração",
       company_cnpj: "98765042000118"
