@@ -1,0 +1,28 @@
+/* Design tokens compartilhados pelo produto e portal de desenvolvedores. */
+:root {
+  color-scheme: dark;
+  --ci-background: #090b10;
+  --ci-surface: #11151f;
+  --ci-surface-raised: #171d29;
+  --ci-inset: #0d1119;
+  --ci-border: rgba(255, 255, 255, .08);
+  --ci-border-strong: #354254;
+  --ci-text: #f1f5f9;
+  --ci-secondary: #aab6c8;
+  --ci-muted: #96a3b8;
+  --ci-primary: #10b981;
+  --ci-primary-hover: #34d399;
+  --ci-primary-ink: #05281d;
+  --ci-success: #6ee7b7;
+  --ci-warning: #fbbf24;
+  --ci-error: #fca5a5;
+  --ci-info: #a4c9ff;
+  --ci-violet: #c4b5fd;
+  --ci-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --ci-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --ci-radius: 12px;
+  font-family: var(--ci-sans);
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible { outline: 3px solid var(--ci-primary-hover); outline-offset: 3px; }
+::selection { color: var(--ci-text); background: #075c48; }

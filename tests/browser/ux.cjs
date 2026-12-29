@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const base = "http://127.0.0.1:8011/app/#/";
 async function audit() {
-  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
+  const browser = await chromium.launch(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE, args: ["--no-sandbox", "--disable-dev-shm-usage"] } : { channel: process.env.BROWSER_CHANNEL || "chrome" });
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
   page.setDefaultTimeout(6000);
   const errors = [];
