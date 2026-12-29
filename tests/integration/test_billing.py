@@ -229,7 +229,7 @@ def test_checkout_uses_catalog_price(client, subscribed, stripe_settings, monkey
             return {"active": True, "currency": "brl", "unit_amount": amount, "product": "prod_expected",
                     "recurring": {"interval": "month", "interval_count": 1, "usage_type": "licensed"}}
         assert http_method == "POST" and path == "checkout/sessions"
-        assert data["payment_method_types[0]"] == method
+        assert data["allowed_payment_method_types[0]"] == method
         assert data["client_reference_id"] == str(subscription.id)
         if method == "card":
             assert data["mode"] == "subscription" and data["line_items[0][price]"] == price_id

@@ -66,7 +66,7 @@ def create_checkout(subscription, pending):
     if pending.get("method") == "pix":
         data.update({
             "mode": "payment",
-            "payment_method_types[0]": "pix",
+            "allowed_payment_method_types[0]": "pix",
             "line_items[0][price_data][currency]": "brl",
             "line_items[0][price_data][product]": pending["product"],
             "line_items[0][price_data][unit_amount]": str(pending["amount"]),
@@ -74,7 +74,7 @@ def create_checkout(subscription, pending):
     else:
         data.update({
             "mode": "subscription",
-            "payment_method_types[0]": "card",
+            "allowed_payment_method_types[0]": "card",
             "line_items[0][price]": pending["price"],
             "subscription_data[metadata][concilia_subscription_id]": str(subscription.id),
         })
