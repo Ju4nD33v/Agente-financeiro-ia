@@ -567,8 +567,9 @@ async function loadChrome() {
 
 function notificationsFrom(d) {
   const list = d.financial.alerts.map((a) => ({ text: a, href: "#/financeiro?status=overdue", tone: "warn" }));
-  if (d.reconciliation.divergent) list.push({ text: `${d.reconciliation.divergent} divergência(s) na conciliação bancária.`, href: "#/conciliacao?aba=divergencias" });
-  if (d.reconciliation.pending_review) list.push({ text: `${d.reconciliation.pending_review} conciliação(ões) aguardando revisão.`, href: "#/conciliacao?aba=pendentes", tone: "warn" });
+  if (d.reconciliation.divergent) list.push({ text: `${d.reconciliation.divergent} divergência(s) bancária(s) aguardando revisão (todos os períodos).`, href: "#/conciliacao?aba=divergencias" });
+  const otherReview = d.reconciliation.pending_review - d.reconciliation.divergent;
+  if (otherReview > 0) list.push({ text: `${otherReview} outro(s) item(ns) de conciliação aguardando revisão (todos os períodos).`, href: "#/conciliacao?aba=pendentes", tone: "warn" });
   if (d.fiscal_findings.open_total) list.push({ text: `${d.fiscal_findings.open_total} pendência(s) fiscal(is) em aberto.`, href: "#/fiscal" });
   if (Number(d.tax.cbs_open_debits)) list.push({ text: `CBS em aberto: ${brl(d.tax.cbs_open_debits)}.`, href: "#/tributos", tone: "warn" });
   return list;
@@ -698,8 +699,8 @@ async function pageDashboard() {
   const cur = flow[flow.length - 1] || { inflow: 0, outflow: 0, net: 0 };
   const prev = flow[flow.length - 2] || { inflow: 0, outflow: 0, net: 0 };
   const rate = r.reconciliation_rate === null ? "—" : r.reconciliation_rate.replace(".", ",") + "%";
-  const conciliated = r.reconciled, divergent = r.divergent || 0;
-  const pending = Math.max(0, r.pending - divergent);
+  const conciliated = r.reconciled, divergent = r.divergent_transactions;
+  const pending = r.pending - divergent;
 
   const alerts = notificationsFrom(d);
   const quick = [...(isOffice() ? [["building", "Carteira de clientes", "#/empresas"]] : []), ["upload", "Enviar documento", "#/documentos"], ["play", "Executar conciliação", "#/conciliacao?executar=1"],
@@ -717,8 +718,8 @@ async function pageDashboard() {
       kpi("arrowUp", "green", "Entradas do mês", brl(cur.inflow), trendLine(cur.inflow, prev.inflow)),
       kpi("arrowDown", "red", "Saídas do mês", brl(cur.outflow), trendLine(cur.outflow, prev.outflow, true)),
       kpi("check", "blue", "Conciliação do mês", rate, h("div", { class: "trend muted" }, `${num(conciliated)} de ${num(r.bank_transactions)} transações do extrato`)),
-      kpi("alert", "amber", "Pendências", num(r.pending + r.pending_review + d.fiscal_findings.open_total),
-        h("div", { class: "trend muted" }, `${num(r.pending_review)} para revisar · ${num(d.fiscal_findings.open_total)} fiscais`))),
+      kpi("alert", "amber", "Pendências do mês", num(r.pending),
+        h("div", { class: "trend muted" }, `${num(divergent)} com divergência no extrato`))),
     h("div", { class: "grid cols-2" },
       card(heading("Fluxo financeiro", chartLegend([["Entradas", COLORS.green], ["Saídas", COLORS.red]])),
         lineChart(flow.map((m) => monthLabel(m.month)), [
@@ -726,8 +727,9 @@ async function pageDashboard() {
           { name: "Saídas", color: COLORS.red, values: flow.map((m) => m.outflow) }])),
       card(heading("Status da conciliação do mês"),
         donut([{ label: "Conciliadas", value: conciliated, color: COLORS.green },
-          { label: "Pendentes", value: pending, color: COLORS.amber },
-          { label: "Divergências", value: divergent, color: COLORS.red }], rate, "conciliado"))),
+          { label: "Outras pendências", value: pending, color: COLORS.amber },
+          { label: "Com divergência", value: divergent, color: COLORS.red }], rate, "conciliado"),
+        h("p", { class: "small muted" }, "Transações do extrato no período. Alertas de revisão e fiscais incluem outros períodos."))),
     h("div", { class: "grid cols-3", style: "margin-top:16px" },
       card(heading("Alertas", h("span", { class: "chip tone-red" }, num(alerts.length))),
         alerts.length ? alerts.slice(0, 6).map((a) => h("a", { href: a.href, class: "alert-row" + (a.tone === "warn" ? " warn" : "") },

@@ -23,18 +23,18 @@ from app.models import (
     MatchStatus,
     Reconciliation,
     ReconciliationMatch,
-    ReconciliationMatchItem,
     ReconciliationStatus,
     TaxRecord,
     Transaction,
 )
 from app.services.financial import service as financial
-from app.services.reconciliation_engine import LOCKED_STATUSES
+from app.services.reconciliation_states import (
+    CONFIRMED_STATUSES, REVIEW_STATUSES, transaction_ids_by_status,
+)
 
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
-REVIEW_STATUSES = (MatchStatus.divergent, MatchStatus.probable, MatchStatus.suggested)
 
 STATUS_LABELS = {
     "exact": "Exata", "probable": "Provável", "divergent": "Divergente", "unmatched": "Sem par",
@@ -101,19 +101,6 @@ def _json(value):
     return value
 
 
-def _locked_subquery(company_id):
-    return (
-        select(ReconciliationMatchItem.transaction_id)
-        .join(ReconciliationMatch, ReconciliationMatch.id == ReconciliationMatchItem.match_id)
-        .join(Reconciliation, Reconciliation.id == ReconciliationMatchItem.reconciliation_id)
-        .where(
-            Reconciliation.company_id == company_id,
-            Reconciliation.status == ReconciliationStatus.completed,
-            ReconciliationMatch.status.in_(LOCKED_STATUSES),
-        )
-    )
-
-
 def _transactions(db, company_id, start, end, source=DocumentSource.bank):
     return (
         select(Transaction)
@@ -130,31 +117,49 @@ def _new(key, title, company, start, end) -> Report:
                   period_start=start, period_end=end)
 
 
+def _bank_reconciliation_metrics(db, company_id, start, end):
+    """Classifica cada lançamento do extrato uma única vez, pela sua data."""
+    bank = _transactions(db, company_id, start, end).subquery()
+    confirmed = bank.c.id.in_(transaction_ids_by_status(company_id, CONFIRMED_STATUSES))
+    divergent = bank.c.id.in_(transaction_ids_by_status(company_id, (MatchStatus.divergent,)))
+    total, reconciled, divergent_transactions = db.execute(
+        select(
+            func.count(),
+            func.count().filter(confirmed),
+            func.count().filter(~confirmed, divergent),
+        ).select_from(bank)
+    ).one()
+    pending = total - reconciled
+    rate = (Decimal(reconciled) / total * 100).quantize(CENT) if total else None
+    # O arredondamento nunca deve declarar 100% enquanto houver pendências.
+    if pending and rate == 100:
+        rate = Decimal("99.99")
+    return {
+        "bank_transactions": total,
+        "reconciled": reconciled,
+        "pending": pending,
+        "divergent_transactions": divergent_transactions,
+        "reconciliation_rate": str(rate) if rate is not None else None,
+    }
+
+
 # ------------------------------------------------------------------ painel
 
 def dashboard(db: Session, company, start: date, end: date, *, include_fiscal=True, include_tax=True) -> dict:
     company_id = company.id
-    locked = _locked_subquery(company_id)
+    metrics = _bank_reconciliation_metrics(db, company_id, start, end)
 
-    bank_total = db.scalar(select(func.count()).select_from(_transactions(db, company_id, start, end).subquery())) or 0
-    bank_reconciled = db.scalar(select(func.count()).select_from(
-        _transactions(db, company_id, start, end).where(Transaction.id.in_(locked)).subquery()
-    )) or 0
-
-    divergent = db.scalar(
-        select(func.count(ReconciliationMatch.id))
-        .join(Reconciliation, Reconciliation.id == ReconciliationMatch.reconciliation_id)
-        .where(Reconciliation.company_id == company_id, Reconciliation.status == ReconciliationStatus.completed,
-               ReconciliationMatch.status == MatchStatus.divergent,
-               ReconciliationMatch.reviewed_at.is_(None))
-    ) or 0
-
-    pending_review = db.scalar(
-        select(func.count(ReconciliationMatch.id))
+    # Fila operacional da empresa (pares/agrupamentos, de todos os períodos).
+    # Não faz parte do denominador da taxa de conciliação do extrato.
+    pending_review, divergent = db.execute(
+        select(
+            func.count(ReconciliationMatch.id),
+            func.count(ReconciliationMatch.id).filter(ReconciliationMatch.status == MatchStatus.divergent),
+        )
         .join(Reconciliation, Reconciliation.id == ReconciliationMatch.reconciliation_id)
         .where(Reconciliation.company_id == company_id, Reconciliation.status == ReconciliationStatus.completed,
                ReconciliationMatch.status.in_(REVIEW_STATUSES))
-    ) or 0
+    ).one()
 
     documents = dict(db.execute(
         select(Document.status, func.count(Document.id))
@@ -206,16 +211,12 @@ def dashboard(db: Session, company, start: date, end: date, *, include_fiscal=Tr
     ).all())
 
     fin = financial.summary(db, company_id)
-    rate = (Decimal(bank_reconciled) / Decimal(bank_total) * 100).quantize(CENT) if bank_total else None
 
     return {
         "period_start": start.isoformat(),
         "period_end": end.isoformat(),
         "reconciliation": {
-            "bank_transactions": bank_total,
-            "reconciled": bank_reconciled,
-            "pending": bank_total - bank_reconciled,
-            "reconciliation_rate": str(rate) if rate is not None else None,
+            **metrics,
             "pending_review": pending_review,
             "divergent": divergent,
         },
@@ -233,7 +234,8 @@ def dashboard(db: Session, company, start: date, end: date, *, include_fiscal=Tr
 
 def reconciliation_report(db, company, start, end) -> Report:
     report = _new("reconciliation", "Relatório de conciliação bancária", company, start, end)
-    locked = _locked_subquery(company.id)
+    confirmed = transaction_ids_by_status(company.id, CONFIRMED_STATUSES)
+    metrics = _bank_reconciliation_metrics(db, company.id, start, end)
     rows = db.execute(
         select(ReconciliationMatch.status, func.count(ReconciliationMatch.id))
         .join(Reconciliation, Reconciliation.id == ReconciliationMatch.reconciliation_id)
@@ -241,19 +243,18 @@ def reconciliation_report(db, company, start, end) -> Report:
                func.date(Reconciliation.started_at) >= start, func.date(Reconciliation.started_at) <= end)
         .group_by(ReconciliationMatch.status)
     ).all()
-    total = db.scalar(select(func.count()).select_from(_transactions(db, company.id, start, end).subquery())) or 0
     pending = db.scalars(
-        _transactions(db, company.id, start, end).where(Transaction.id.not_in(locked))
+        _transactions(db, company.id, start, end).where(Transaction.id.not_in(confirmed))
         .order_by(Transaction.transaction_date)
     ).all()
-    reconciled = total - len(pending)
     report.summary = [
-        ("Transações do extrato", total),
-        ("Conciliadas", reconciled),
-        ("Pendentes", len(pending)),
-        ("Taxa de conciliação (%)", (Decimal(reconciled) / total * 100).quantize(CENT) if total else Decimal(0)),
+        ("Transações do extrato", metrics["bank_transactions"]),
+        ("Conciliadas", metrics["reconciled"]),
+        ("Pendentes", metrics["pending"]),
+        ("Transações com divergência", metrics["divergent_transactions"]),
+        ("Taxa de conciliação (%)", Decimal(metrics["reconciliation_rate"]) if metrics["reconciliation_rate"] is not None else None),
     ]
-    report.tables.append(Table("Resultados por situação", ["Situação", "Quantidade"],
+    report.tables.append(Table("Resultados de execuções iniciadas no período (por item)", ["Situação", "Quantidade"],
                                [[label(s), c] for s, c in sorted(rows, key=lambda r: r[0].value)]))
     report.tables.append(Table(
         "Transações do extrato pendentes de conciliação", ["Data", "Descrição", "Valor"],
@@ -438,7 +439,9 @@ def monthly_report(db, company, start, end, *, include_fiscal=True, include_tax=
         ("Saídas no extrato", money(abs(Decimal(outflow)))),
         ("Saldo do período", money(Decimal(inflow) + Decimal(outflow))),
         ("Transações conciliadas", f"{rec['reconciled']} de {rec['bank_transactions']}"),
-        ("Itens para revisão", rec["pending_review"]),
+        ("Pendentes do extrato no período", rec["pending"]),
+        ("Divergências do extrato no período", rec["divergent_transactions"]),
+        ("Itens para revisão (todos os períodos)", rec["pending_review"]),
         ("Pendências fiscais abertas", data["fiscal_findings"]["open_total"]),
         ("A pagar em aberto", Decimal(fin["payable"]["open_amount"])),
         ("A receber em aberto", Decimal(fin["receivable"]["open_amount"])),

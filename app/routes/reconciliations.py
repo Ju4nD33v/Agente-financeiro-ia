@@ -34,12 +34,13 @@ from app.services.reconciliation_engine import (
     locked_transaction_ids,
 )
 from app.models import ReconciliationStatus
+from app.services.reconciliation_states import CONFIRMED_STATUSES, REVIEW_STATUSES
 
 
 # Pendentes de decisao humana: podem ser aprovados ou rejeitados (P6).
-REVIEWABLE_STATUSES = (MatchStatus.suggested, MatchStatus.probable, MatchStatus.divergent)
+REVIEWABLE_STATUSES = REVIEW_STATUSES
 # Ja confirmados: podem ser desfeitos.
-UNDOABLE_STATUSES = (MatchStatus.exact, MatchStatus.approved, MatchStatus.manual)
+UNDOABLE_STATUSES = CONFIRMED_STATUSES
 
 
 router = APIRouter(

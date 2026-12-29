@@ -10,31 +10,19 @@ from app.database import get_db
 from app.models import (
     Document,
     DocumentSource,
-    Reconciliation,
-    ReconciliationMatch,
     ReconciliationMatchItem,
-    ReconciliationStatus,
     Transaction,
 )
 from app.permissions import CompanyAccess, company_viewer
 from app.schemas import TransactionOut
-from app.services.reconciliation_engine import LOCKED_STATUSES
+from app.services.reconciliation_states import CONFIRMED_STATUSES, transaction_ids_by_status
 
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
 
-def _locked(company_id):
-    return (
-        select(ReconciliationMatchItem.transaction_id)
-        .join(ReconciliationMatch, ReconciliationMatch.id == ReconciliationMatchItem.match_id)
-        .join(Reconciliation, Reconciliation.id == ReconciliationMatchItem.reconciliation_id)
-        .where(
-            Reconciliation.company_id == company_id,
-            Reconciliation.status == ReconciliationStatus.completed,
-            ReconciliationMatch.status.in_(LOCKED_STATUSES),
-        )
-    )
+def _confirmed(company_id):
+    return transaction_ids_by_status(company_id, CONFIRMED_STATUSES)
 
 
 def _filtered(access, document_id, date_from, date_to, source, bank_account_id, direction, q, reconciled):
@@ -70,9 +58,9 @@ def _filtered(access, document_id, date_from, date_to, source, bank_account_id, 
             | Transaction.counterparty_document.ilike(term)
         )
     if reconciled is True:
-        query = query.where(Transaction.id.in_(_locked(access.company_id)))
+        query = query.where(Transaction.id.in_(_confirmed(access.company_id)))
     elif reconciled is False:
-        query = query.where(Transaction.id.not_in(_locked(access.company_id)))
+        query = query.where(Transaction.id.not_in(_confirmed(access.company_id)))
     return query
 
 
@@ -97,10 +85,10 @@ def list_transactions(
         .offset(offset).limit(limit)
     ).all()
 
-    locked = set()
+    confirmed = set()
     ids = [t.id for t in transactions]
     if ids:
-        locked = set(db.scalars(_locked(access.company_id).where(ReconciliationMatchItem.transaction_id.in_(ids))))
+        confirmed = set(db.scalars(_confirmed(access.company_id).where(ReconciliationMatchItem.transaction_id.in_(ids))))
 
     sources = {}
     doc_ids = {t.document_id for t in transactions}
@@ -108,7 +96,7 @@ def list_transactions(
         sources = dict(db.execute(select(Document.id, Document.source).where(Document.id.in_(doc_ids))).all())
 
     return [
-        {**TransactionOut.model_validate(t).model_dump(), "reconciled": t.id in locked,
+        {**TransactionOut.model_validate(t).model_dump(), "reconciled": t.id in confirmed,
          "source": getattr(sources.get(t.document_id), "value", sources.get(t.document_id))}
         for t in transactions
     ]
