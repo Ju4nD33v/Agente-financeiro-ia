@@ -31,6 +31,7 @@ from app.models import (
     Transaction,
 )
 from app.services.ai.usage import record_ai_usage
+from app.services.billing import require_subscription
 from app.services.document_processor.common import ExtractionError, ExtractionResult
 from app.services.document_processor.extractors import extract
 
@@ -198,6 +199,8 @@ def _direction(company: Company, issuer: str | None, recipient: str | None) -> s
 def _materialize(db: Session, document: Document, company: Company, payload: dict) -> dict:
     transactions = payload.get("transactions") or []
     fiscal_documents = payload.get("fiscal_documents") or []
+    if fiscal_documents:
+        require_subscription(db, company.tenant_id, "conciliacao_fiscal")
 
     if transactions and document.source == DocumentSource.fiscal:
         raise ProcessingFailure(
@@ -360,6 +363,8 @@ def process_document(
             )
 
         payload = result_payload(result)
+        if payload["fiscal_documents"]:
+            require_subscription(db, company.tenant_id, "conciliacao_fiscal")
 
         mismatch = _account_mismatch(db, document, result.account_info)
         if mismatch:

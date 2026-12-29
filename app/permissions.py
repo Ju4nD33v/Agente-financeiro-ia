@@ -31,6 +31,7 @@ from app.models import (
     User,
 )
 from app.security import get_current_user
+from app.services.billing import require_subscription
 from app.tenant_context import set_tenant
 
 
@@ -105,6 +106,7 @@ def get_company_access(
     db: Session,
     min_role: Role = Role.accountant,
     require_active_company: bool = True,
+    feature: str | None = None,
 ) -> CompanyAccess:
 
     query = (
@@ -140,11 +142,13 @@ def get_company_access(
 
     # A partir daqui o banco so enxerga dados desta organizacao.
     set_tenant(db, company.tenant_id)
+    if feature:
+        require_subscription(db, company.tenant_id, feature)
 
     return CompanyAccess(company=company, membership=membership, user=user)
 
 
-def require_company_access(min_role: Role = Role.accountant):
+def require_company_access(min_role: Role = Role.accountant, *, feature: str | None = None, check_payment: bool = True):
     """
     Dependencia FastAPI: valida o cabecalho X-Company-Id para o
     usuario autenticado e exige o perfil minimo informado.
@@ -155,12 +159,16 @@ def require_company_access(min_role: Role = Role.accountant):
         current_user: User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> CompanyAccess:
-        return get_company_access(
+        access = get_company_access(
             company_id=x_company_id,
             user=current_user,
             db=db,
             min_role=min_role,
+            feature=feature,
         )
+        if check_payment and not feature and min_role != Role.user:
+            require_subscription(db, access.company.tenant_id)
+        return access
 
     dependency.__name__ = f"require_company_access_{min_role.value}"
     return dependency

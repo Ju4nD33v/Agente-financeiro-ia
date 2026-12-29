@@ -1337,6 +1337,7 @@ class Subscription(Base):
     external_customer_id = Column(String(100), nullable=True)
     external_subscription_id = Column(String(100), nullable=True)
     stripe_checkout = Column(JSONB, nullable=True)
+    stripe_pix_payment_id = Column(String(100), nullable=True, unique=True)
     created_at = _created_at()
     updated_at = _updated_at()
 

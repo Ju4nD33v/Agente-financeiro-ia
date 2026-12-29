@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.audit import record_event
 from app.database import get_db
 from app.permissions import CompanyAccess, company_viewer
+from app.services.billing import feature_available, require_subscription
 from app.services.financial import service as financial
 from app.services.reports import builders, export
 
@@ -19,6 +20,7 @@ MEDIA_TYPES = {
     "pdf": "application/pdf",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
+REPORT_FEATURES = {"fiscal_documents": "conciliacao_fiscal", "tax": "receita_federal_cbs"}
 
 
 def _period(period_start: date | None, period_end: date | None) -> tuple[date, date]:
@@ -40,12 +42,18 @@ def get_dashboard(
     db: Session = Depends(get_db),
 ):
     start, end = _period(period_start, period_end)
-    return builders.dashboard(db, access.company, start, end)
+    tenant = access.company.tenant_id
+    return builders.dashboard(
+        db, access.company, start, end,
+        include_fiscal=feature_available(db, tenant, "conciliacao_fiscal"),
+        include_tax=feature_available(db, tenant, "receita_federal_cbs"),
+    )
 
 
 @router.get("/reports")
-def list_reports(access: CompanyAccess = Depends(company_viewer)):
-    return [{"key": key, "formats": ["json", "pdf", "xlsx"]} for key in builders.REPORTS]
+def list_reports(access: CompanyAccess = Depends(company_viewer), db: Session = Depends(get_db)):
+    return [{"key": key, "formats": ["json", "pdf", "xlsx"]} for key in builders.REPORTS
+            if key not in REPORT_FEATURES or feature_available(db, access.company.tenant_id, REPORT_FEATURES[key])]
 
 
 @router.get("/reports/{report_key}")
@@ -61,7 +69,15 @@ def get_report(
     if builder is None:
         raise HTTPException(status_code=404, detail="Relatório não encontrado.")
     start, end = _period(period_start, period_end)
-    report = builder(db, access.company, start, end)
+    tenant = access.company.tenant_id
+    if report_key in REPORT_FEATURES:
+        require_subscription(db, tenant, REPORT_FEATURES[report_key])
+    options = {}
+    if report_key in {"divergences", "monthly"}:
+        options["include_fiscal"] = feature_available(db, tenant, "conciliacao_fiscal")
+    if report_key == "monthly":
+        options["include_tax"] = feature_available(db, tenant, "receita_federal_cbs")
+    report = builder(db, access.company, start, end, **options)
 
     if format == "json":
         return report.as_dict()

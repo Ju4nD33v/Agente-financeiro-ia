@@ -6,10 +6,11 @@ import json
 import time
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,6 +22,7 @@ from app.models import BillingEvent, Plan, Subscription, Tenant, User
 from app.permissions import Role, get_tenant_membership
 from app.security import get_current_user
 from app.services import billing, stripe_billing as stripe
+from app.tenant_context import set_tenant
 
 
 router = APIRouter(prefix="/billing", tags=["Assinatura"])
@@ -32,7 +34,9 @@ STRUCTURAL_QUOTAS = ("companies", "users", "integrations")
 
 
 class ChangePlanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     plan_code: str = Field(min_length=2, max_length=30)
+    payment_method: Literal["card", "pix"] = "card"
 
 
 def _plan_out(plan: Plan) -> dict:
@@ -43,12 +47,13 @@ def _plan_out(plan: Plan) -> dict:
 
 
 def _subscription_out(db: Session, tenant_id: uuid.UUID) -> dict:
+    set_tenant(db, tenant_id)
     found = billing.get_subscription(db, tenant_id)
     usage = billing.usage(db, tenant_id)
     stripe_enabled = bool(get_settings().stripe_secret_key)
     if found is None:
         return {"subscription": None, "plan": None, "usage": usage, "blocked": False,
-                "stripe_enabled": stripe_enabled}
+                "stripe_enabled": stripe_enabled, "pix_enabled": get_settings().stripe_pix_enabled}
     subscription, plan = found
     limits = plan.limits or {}
     return {
@@ -61,6 +66,7 @@ def _subscription_out(db: Session, tenant_id: uuid.UUID) -> dict:
             "provider": subscription.provider,
         },
         "stripe_enabled": stripe_enabled,
+        "pix_enabled": get_settings().stripe_pix_enabled,
         "plan": _plan_out(plan),
         "usage": {
             key: {"used": value, "limit": limits.get(key), "label": billing.QUOTA_LABELS.get(key, key)}
@@ -116,8 +122,10 @@ def change_plan(
             db.flush()
     else:
         subscription = _locked_subscription(db, tenant_id)
-    if stripe_enabled or subscription.provider == stripe.PROVIDER:
-        return _stripe_plan(db, subscription, plan)
+    if stripe_enabled or subscription.provider in stripe.MANAGED_PROVIDERS:
+        return _stripe_plan(db, subscription, plan, data.payment_method)
+    if data.payment_method == "pix" or billing.requires_payment():
+        raise HTTPException(status_code=503, detail="Gateway de pagamento não configurado.")
     if subscription.status == "cancelled":
         raise HTTPException(status_code=409, detail="Assinatura cancelada. Contrate um novo plano pelo suporte.")
     if subscription.plan_id == plan.id:
@@ -135,6 +143,7 @@ def change_plan(
 
 
 def _check_plan_capacity(db, tenant_id, plan):
+    set_tenant(db, tenant_id)
     usage = billing.usage(db, tenant_id)
     exceeded = [
         billing.QUOTA_LABELS[key] for key in STRUCTURAL_QUOTAS
@@ -147,27 +156,34 @@ def _check_plan_capacity(db, tenant_id, plan):
         )
 
 
-def _stripe_plan(db, subscription, plan):
+def _stripe_plan(db, subscription, plan, method):
     settings = get_settings()
     price = settings.stripe_price_ids.get(plan.code)
     if not settings.stripe_secret_key:
         raise HTTPException(status_code=503, detail="Stripe não configurada.")
+    if method == "pix" and not settings.stripe_pix_enabled:
+        raise HTTPException(status_code=503, detail="Pix ainda não habilitado.")
     if plan.price_cents <= 0 or not price:
         raise HTTPException(status_code=409, detail="Plano indisponível para contratação online.")
     _check_plan_capacity(db, subscription.tenant_id, plan)
-    stripe.verify_price(stripe.request("GET", f"prices/{price}"), plan)
+    remote_price = stripe.request("GET", f"prices/{price}")
+    stripe.verify_price(remote_price, plan)
 
     if subscription.provider == stripe.PROVIDER and subscription.external_subscription_id:
         remote = stripe.retrieve_subscription(subscription.external_subscription_id)
         if remote["status"] not in ("canceled", "incomplete_expired"):
+            if method == "pix":
+                raise HTTPException(status_code=409, detail="O Pix fica disponível após encerrar a assinatura no cartão.")
             item = stripe.item_for(remote)
             if item["price"]["id"] == price:
                 raise HTTPException(status_code=409, detail="A organização já está neste plano.")
             portal = stripe.request("POST", "billing_portal/sessions", data={
                 "customer": remote["customer"], "return_url": stripe.return_url(),
+                "configuration": stripe.upgrade_portal_configuration(),
                 "flow_data[type]": "subscription_update_confirm",
                 "flow_data[subscription_update_confirm][subscription]": remote["id"],
                 "flow_data[subscription_update_confirm][items][0][id]": item["id"],
+                "flow_data[subscription_update_confirm][items][0][quantity]": "1",
                 "flow_data[subscription_update_confirm][items][0][price]": price,
                 "flow_data[after_completion][type]": "redirect",
                 "flow_data[after_completion][redirect][return_url]": stripe.return_url() + "&pagamento=confirmando",
@@ -175,6 +191,8 @@ def _stripe_plan(db, subscription, plan):
             return {"redirect_url": portal["url"]}
     elif subscription.provider and subscription.external_subscription_id and subscription.status != "cancelled":
         raise HTTPException(status_code=409, detail="A assinatura de outro provedor deve ser encerrada primeiro.")
+    if subscription.provider == stripe.PIX_PROVIDER and not billing.subscription_is_blocked(subscription):
+        raise HTTPException(status_code=409, detail="Contrate o próximo mês após o fim do período Pix vigente.")
 
     pending = subscription.stripe_checkout
     if pending:
@@ -182,7 +200,7 @@ def _stripe_plan(db, subscription, plan):
         if session["status"] == "complete":
             raise HTTPException(status_code=409, detail="O pagamento está em confirmação. Atualize a página em instantes.")
         if session["status"] == "open":
-            if pending["price"] == price:
+            if pending["price"] == price and pending.get("method", "card") == method:
                 subscription.stripe_checkout = {**pending, "id": session["id"]}
                 db.commit()
                 return {"redirect_url": session["url"]}
@@ -190,14 +208,17 @@ def _stripe_plan(db, subscription, plan):
 
     subscription.stripe_checkout = {
         "key": str(uuid.uuid4()), "price": price, "created": int(time.time()),
+        "method": method, "plan_code": plan.code, "amount": plan.price_cents,
         "return_url": stripe.return_url(),
-        "customer": subscription.external_customer_id if subscription.provider == stripe.PROVIDER else None,
+        "customer": subscription.external_customer_id if subscription.provider in stripe.MANAGED_PROVIDERS else None,
     }
+    if method == "pix":
+        subscription.stripe_checkout = {**subscription.stripe_checkout, "product": remote_price["product"]}
     tenant_id = subscription.tenant_id
     db.commit()
     subscription = _locked_subscription(db, tenant_id)
     pending = subscription.stripe_checkout
-    if not pending or pending["price"] != price:
+    if not pending or pending["price"] != price or pending.get("method", "card") != method:
         raise HTTPException(status_code=409, detail="A contratação mudou. Atualize a página.")
     session = _stripe_checkout_session(subscription, pending)
     if session["status"] != "open":
@@ -218,6 +239,8 @@ def _stripe_checkout_session(subscription, pending):
 def _set_cancel(db, tenant_id, current_user, value: bool):
     get_tenant_membership(tenant_id, current_user, db, min_role=Role.owner)
     subscription = _locked_subscription(db, tenant_id)
+    if subscription.provider == stripe.PIX_PROVIDER:
+        raise HTTPException(status_code=409, detail="O plano Pix expira sem renovação automática.")
     if subscription.status == "cancelled":
         raise HTTPException(status_code=409, detail="A assinatura já está cancelada.")
     if subscription.cancel_at_period_end == value:
@@ -330,8 +353,11 @@ EVENT_STATUS = {
     "subscription.cancelled": "cancelled",
 }
 
-STRIPE_EVENTS = {
-    "checkout.session.completed", "customer.subscription.updated", "customer.subscription.deleted",
+CHECKOUT_EVENTS = {"checkout.session.completed", "checkout.session.async_payment_succeeded",
+                   "checkout.session.async_payment_failed", "checkout.session.expired"}
+PIX_REVERSAL_EVENTS = {"charge.refunded", "charge.dispute.created"}
+STRIPE_EVENTS = CHECKOUT_EVENTS | PIX_REVERSAL_EVENTS | {
+    "customer.subscription.updated", "customer.subscription.deleted", "invoice.paid",
 }
 
 
@@ -341,8 +367,9 @@ async def stripe_webhook(
     stripe_signature: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    secret = get_settings().stripe_webhook_secret
-    if secret is None:
+    settings = get_settings()
+    secret = settings.stripe_webhook_secret
+    if secret is None or settings.stripe_secret_key is None:
         raise HTTPException(status_code=503, detail="Webhook Stripe não configurado.")
     body = await request.body()
     verify_signature(secret.get_secret_value(), body, stripe_signature)
@@ -353,29 +380,43 @@ async def stripe_webhook(
         payload = event["data"]["object"]
         if not isinstance(payload, dict):
             raise ValueError
+        if not (0 < len(event["id"]) <= 120 and 0 < len(event["type"]) <= 60):
+            raise ValueError
     except (ValueError, KeyError, TypeError):
         raise HTTPException(status_code=422, detail="Evento Stripe inválido.") from None
     if event["type"] not in STRIPE_EVENTS:
         return {"received": True, "applied": False}
+    live = settings.stripe_secret_key.get_secret_value().startswith(("sk_live_", "rk_live_"))
+    if event.get("livemode") is not live:
+        raise HTTPException(status_code=400, detail="Modo do evento Stripe incompatível.")
     return await run_in_threadpool(_sync_stripe_event, db, event, payload)
 
 
 def _sync_stripe_event(db, event, payload):
-    checkout = event["type"] == "checkout.session.completed"
-    if checkout and (payload.get("mode") != "subscription" or payload.get("payment_status") != "paid"):
-        return {"received": True, "applied": False}
-    external = payload.get("subscription" if checkout else "id")
-    if not external:
-        return {"received": True, "applied": False}
+    kind = event["type"]
+    checkout = kind in CHECKOUT_EVENTS
+    external_subscription = None
     if checkout:
         try:
             local_id = uuid.UUID(payload.get("client_reference_id") or "")
-        except ValueError:
+        except (ValueError, AttributeError):
             return {"received": True, "applied": False}
         query = select(Subscription).where(Subscription.id == local_id)
+    elif kind in PIX_REVERSAL_EVENTS:
+        if not payload.get("payment_intent"):
+            return {"received": True, "applied": False}
+        query = select(Subscription).where(Subscription.provider == stripe.PIX_PROVIDER,
+                                           Subscription.stripe_pix_payment_id == payload["payment_intent"])
     else:
+        if kind == "invoice.paid":
+            context = (payload.get("parent") or {}).get("subscription_details") or {}
+            external_subscription = context.get("subscription") or payload.get("subscription")
+        else:
+            external_subscription = payload.get("id")
+        if not external_subscription:
+            return {"received": True, "applied": False}
         query = select(Subscription).where(Subscription.provider == stripe.PROVIDER,
-                                           Subscription.external_subscription_id == external)
+                                           Subscription.external_subscription_id == external_subscription)
     subscription = db.scalar(query.with_for_update().execution_options(populate_existing=True))
     if subscription is None:
         return {"received": True, "applied": False}
@@ -384,11 +425,24 @@ def _sync_stripe_event(db, event, payload):
     )):
         return {"received": True, "duplicate": True}
     pending = subscription.stripe_checkout
-    if checkout and (not pending or pending.get("id", payload["id"]) != payload["id"]):
-        return {"received": True, "applied": False}
+    if kind in PIX_REVERSAL_EVENTS:
+        subscription.status = "cancelled"
+        return _record_stripe_event(db, event, subscription)
+    if checkout:
+        if not _matches_pending_checkout(payload, pending):
+            return {"received": True, "applied": False}
+        if kind in {"checkout.session.expired", "checkout.session.async_payment_failed"}:
+            subscription.stripe_checkout = None
+            return _record_stripe_event(db, event, subscription)
+        if payload.get("payment_status") != "paid":
+            return {"received": True, "applied": False}
+        if pending.get("method") == "pix":
+            return _sync_pix_checkout(db, event, payload, subscription, pending)
+        if payload.get("mode") != "subscription" or not payload.get("subscription"):
+            return {"received": True, "applied": False}
 
     # Leia o estado atual sob a trava da organização, pois eventos podem chegar fora de ordem.
-    remote = stripe.retrieve_subscription(external)
+    remote = stripe.retrieve_subscription(payload["subscription"] if checkout else external_subscription)
     if remote.get("metadata", {}).get("concilia_subscription_id") != str(subscription.id):
         return {"received": True, "applied": False}
     item = stripe.item_for(remote)
@@ -400,15 +454,46 @@ def _sync_stripe_event(db, event, payload):
     plan = db.scalar(select(Plan).where(Plan.code == code)) if code else None
     if plan is None:
         raise HTTPException(status_code=409, detail="Preço da assinatura Stripe sem plano vinculado.")
+    if not checkout and subscription.plan_id != plan.id:
+        previous = db.get(Plan, subscription.plan_id)
+        if plan.price_cents > previous.price_cents and not stripe.has_paid_invoice_for_price(remote, price):
+            if remote["status"] in {"active", "trialing"}:
+                return {"received": True, "applied": False}
+            plan = previous
     if not stripe.apply_subscription(subscription, remote, plan):
         raise HTTPException(status_code=409, detail="Assinatura Stripe aguardando confirmação.")
     if checkout:
         subscription.stripe_checkout = None
+    return _record_stripe_event(db, event, subscription)
+
+
+def _matches_pending_checkout(payload, pending):
+    if not pending or not payload.get("id"):
+        return False
+    if pending.get("id") and pending["id"] != payload["id"]:
+        return False
+    key = (payload.get("metadata") or {}).get("concilia_checkout_key")
+    return (key == pending["key"]) if "method" in pending else pending.get("id") == payload["id"]
+
+
+def _sync_pix_checkout(db, event, payload, subscription, pending):
+    session = stripe.request("GET", f"checkout/sessions/{payload['id']}?expand[]=payment_intent.latest_charge")
+    intent, charge = stripe.confirmed_pix(session, pending, subscription)
+    plan = db.scalar(select(Plan).where(Plan.code == pending["plan_code"], Plan.price_cents == pending["amount"]))
+    if plan is None:
+        raise HTTPException(status_code=409, detail="Plano do pagamento Pix divergente do catálogo.")
+    confirmed_at = datetime.fromtimestamp(event["created"], timezone.utc)
+    stripe.apply_pix(subscription, plan, session, intent, charge, confirmed_at)
+    subscription.stripe_checkout = None
+    return _record_stripe_event(db, event, subscription)
+
+
+def _record_stripe_event(db, event, subscription):
     db.add(BillingEvent(provider=stripe.PROVIDER, external_event_id=event["id"], event_type=event["type"],
                         subscription_id=subscription.id, processed_at=datetime.now(timezone.utc)))
     record_event(db, action=f"billing.stripe.{event['type']}"[:60], tenant_id=subscription.tenant_id,
                  entity_type="subscription", entity_id=subscription.id,
-                 details={"event_id": event["id"], "status": subscription.status, "plan": plan.code})
+                 details={"event_id": event["id"], "status": subscription.status})
     db.commit()
     return {"received": True, "applied": True}
 
@@ -450,7 +535,7 @@ async def billing_webhook(
         return {"received": True, "duplicate": True}
 
     applied = False
-    if subscription is not None and subscription.provider != stripe.PROVIDER and not subscription.stripe_checkout:
+    if subscription is not None and subscription.provider not in stripe.MANAGED_PROVIDERS and not subscription.stripe_checkout:
         if event_type in EVENT_STATUS:
             subscription.status = EVENT_STATUS[event_type]
             applied = True

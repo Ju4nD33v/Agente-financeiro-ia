@@ -14,7 +14,7 @@ from app.permissions import Role, get_tenant_membership
 from app.schemas import InvitationIn, InvitationOut, MemberOut, MemberUpdateIn
 from app.security import get_current_user, hash_token, new_opaque_token
 from app.services import mailer
-from app.services.billing import check_quota
+from app.services.billing import check_quota, requires_payment
 
 
 router = APIRouter(
@@ -311,7 +311,8 @@ def create_invitation(
         if found != len(company_ids):
             raise HTTPException(status_code=422, detail="Uma ou mais empresas não pertencem a esta organização.")
 
-    check_quota(db, tenant_id, "users", adding=1 + _pending_invitations(db, tenant_id))
+    if requires_payment():
+        db.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update(key_share=True))
 
     # Um convite pendente por e-mail: o novo substitui o anterior.
     now = datetime.now(timezone.utc)
@@ -321,6 +322,7 @@ def create_invitation(
             Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None),
         ).values(revoked_at=now)
     )
+    check_quota(db, tenant_id, "users", adding=1 + _pending_invitations(db, tenant_id))
 
     settings = get_settings()
     raw = new_opaque_token()

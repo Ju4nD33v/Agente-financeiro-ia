@@ -136,7 +136,16 @@ def stripe_settings(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "stripe_secret_key", SecretStr("sk_test_fake"))
     monkeypatch.setattr(settings, "stripe_webhook_secret", SecretStr(SECRET))
-    monkeypatch.setattr(settings, "stripe_price_ids", {"starter": "price_starter", "professional": "price_pro"})
+    monkeypatch.setattr(settings, "stripe_price_ids", {
+        "starter": "price_starter", "professional": "price_pro", "office": "price_office",
+    })
+    monkeypatch.setattr(settings, "stripe_pix_enabled", True)
+
+
+def post_stripe_event(client, event_id, event_type, obj, *, secret=SECRET, live=False):
+    body = json.dumps({"id": event_id, "type": event_type, "livemode": live,
+                       "created": int(datetime.now(timezone.utc).timestamp()), "data": {"object": obj}}).encode()
+    return client.post("/billing/stripe/webhook", content=body, headers={"Stripe-Signature": sign(secret, body)})
 
 
 def test_stripe_checkout_and_subscription_lifecycle(client, subscribed, stripe_settings, monkeypatch, db):
@@ -171,8 +180,7 @@ def test_stripe_checkout_and_subscription_lifecycle(client, subscribed, stripe_s
         raise AssertionError((method, path))
 
     def send(event_id, event_type, obj, *, secret=SECRET):
-        body = json.dumps({"id": event_id, "type": event_type, "data": {"object": obj}}).encode()
-        return client.post("/billing/stripe/webhook", content=body, headers={"Stripe-Signature": sign(secret, body)})
+        return post_stripe_event(client, event_id, event_type, obj, secret=secret)
 
     monkeypatch.setattr(stripe, "request", stripe_request)
     for _ in range(2):
@@ -183,7 +191,8 @@ def test_stripe_checkout_and_subscription_lifecycle(client, subscribed, stripe_s
     assert subscription.status == "trialing" and db.get(Plan, subscription.plan_id).code == "starter"
 
     payload = {"id": "cs_test_1", "mode": "subscription", "payment_status": "paid",
-               "client_reference_id": str(subscription.id), "subscription": "sub_1"}
+               "client_reference_id": str(subscription.id), "subscription": "sub_1",
+               "metadata": {"concilia_checkout_key": subscription.stripe_checkout["key"]}}
     assert send("evt_checkout", "checkout.session.completed", payload, secret="invalid").status_code == 400
     assert send("evt_unpaid", "checkout.session.completed", {**payload, "payment_status": "unpaid"}).json()["applied"] is False
     assert send("evt_checkout", "checkout.session.completed", payload).json()["applied"] is True
@@ -203,3 +212,137 @@ def test_stripe_checkout_and_subscription_lifecycle(client, subscribed, stripe_s
     assert send("evt_delayed", "customer.subscription.updated", {"id": "sub_1", "status": "active"}).json()["applied"]
     db.refresh(subscription)
     assert subscription.status == "cancelled"
+
+
+@pytest.mark.parametrize(("code", "price_id", "amount"), [
+    ("starter", "price_starter", 14900), ("professional", "price_pro", 39900), ("office", "price_office", 99900),
+])
+@pytest.mark.parametrize("method", ["card", "pix"])
+def test_checkout_uses_catalog_price(client, subscribed, stripe_settings, monkeypatch, db, code, price_id, amount, method):
+    account, subscription = subscribed("starter")
+    endpoint = f"/billing/tenants/{account.tenant.id}/subscription/change-plan"
+    request_data = {"plan_code": code, "payment_method": method}
+    unexpected_amount = {**request_data, "amount": 1}
+
+    def stripe_request(http_method, path, *, data=None, idempotency_key=None):
+        if http_method == "GET" and path == f"prices/{price_id}":
+            return {"active": True, "currency": "brl", "unit_amount": amount, "product": "prod_expected",
+                    "recurring": {"interval": "month", "interval_count": 1, "usage_type": "licensed"}}
+        assert http_method == "POST" and path == "checkout/sessions"
+        assert data["payment_method_types[0]"] == method
+        assert data["client_reference_id"] == str(subscription.id)
+        if method == "card":
+            assert data["mode"] == "subscription" and data["line_items[0][price]"] == price_id
+        else:
+            assert data["mode"] == "payment" and data["line_items[0][price_data][unit_amount]"] == str(amount)
+            assert data["line_items[0][price_data][product]"] == "prod_expected"
+        return {"id": "cs_test_checkout", "status": "open", "url": "https://checkout.stripe.com/test"}
+
+    monkeypatch.setattr(stripe, "request", stripe_request)
+    assert client.post(endpoint, json=request_data).status_code == 401
+    assert client.post(endpoint, headers=account.headers, json=unexpected_amount).status_code == 422
+    assert client.post(endpoint, headers=account.headers, json={"plan_code": "enterprise", "payment_method": method}).status_code == 409
+    response = client.post(endpoint, headers=account.headers, json=request_data)
+    assert response.status_code == 200 and response.json()["redirect_url"] == "https://checkout.stripe.com/test"
+    db.refresh(subscription)
+    assert subscription.status == "trialing" and db.get(Plan, subscription.plan_id).code == "starter"
+
+
+def test_pix_confirmation_reversal_and_premium_isolation(client, subscribed, stripe_settings, monkeypatch, db, factory):
+    account, subscription = subscribed("starter", trial_ends_at=datetime.now(timezone.utc) - timedelta(days=1))
+    outsider, _ = subscribed("professional")
+    admin = factory.member(account.tenant, role="admin")
+    base = f"/billing/tenants/{account.tenant.id}/subscription"
+    change = {"plan_code": "professional", "payment_method": "pix"}
+    company_headers = account.company_headers()
+    assert client.post(f"{base}/change-plan", headers=outsider.headers, json=change).status_code == 404
+    assert client.post(f"{base}/change-plan", headers=admin.headers, json=change).status_code == 403
+    assert client.get("/ai-agent/capabilities", headers=company_headers).status_code == 402
+    session = {"id": "cs_test_pix", "status": "open", "url": "https://checkout.stripe.com/pix"}
+    price = {"active": True, "currency": "brl", "unit_amount": 39900, "product": "prod_expected",
+             "recurring": {"interval": "month", "interval_count": 1, "usage_type": "licensed"}}
+
+    def stripe_request(method, path, *, data=None, idempotency_key=None):
+        if path == "prices/price_pro":
+            return price
+        if path == "checkout/sessions":
+            return session
+        assert path == "checkout/sessions/cs_test_pix?expand[]=payment_intent.latest_charge"
+        return session
+
+    monkeypatch.setattr(stripe, "request", stripe_request)
+    assert client.post(f"{base}/change-plan", headers=account.headers, json=change).status_code == 200
+    db.refresh(subscription)
+    session.update(status="complete", mode="payment", payment_status="unpaid", client_reference_id=str(subscription.id),
+                   metadata={"concilia_checkout_key": subscription.stripe_checkout["key"]}, currency="brl", amount_total=39900)
+    assert not post_stripe_event(client, "evt_unpaid", "checkout.session.completed", session).json()["applied"]
+    assert client.get("/fiscal/findings", headers=company_headers).status_code == 402
+    session.update(payment_status="paid", payment_intent={
+        "id": "pi_test_pix", "currency": "brl", "amount_received": 1,
+        "status": "succeeded", "latest_charge": {
+            "amount_refunded": 0, "disputed": False, "payment_method_details": {"type": "pix"},
+        },
+    })
+
+    kind = "checkout.session.async_payment_succeeded"
+    assert post_stripe_event(client, "evt_untrusted", kind, session, secret="invalid").status_code == 400
+    assert post_stripe_event(client, "evt_wrong_mode", kind, session, live=True).status_code == 400
+    assert post_stripe_event(client, "evt_wrong_price", kind, session).status_code == 409
+    session["payment_intent"]["amount_received"] = 39900
+    assert post_stripe_event(client, "evt_paid_pix", kind, session).json()["applied"]
+    assert post_stripe_event(client, "evt_paid_pix", kind, session).json()["duplicate"]
+    assert not post_stripe_event(client, "evt_paid_pix_late", "checkout.session.completed", session).json()["applied"]
+    assert client.get("/fiscal/findings", headers=company_headers).status_code == 200
+    assert client.get("/ai-agent/capabilities", headers=company_headers).status_code == 200
+    assert client.post(f"{base}/change-plan", headers=account.headers, json=change).status_code == 409
+    assert client.post(f"{base}/cancel", headers=account.headers).status_code == 409
+
+    db.refresh(subscription)
+    subscription.current_period_end = datetime.now(timezone.utc) - timedelta(seconds=1)
+    db.flush()
+    assert client.get("/fiscal/findings", headers=company_headers).status_code == 402
+    subscription.current_period_end = datetime.now(timezone.utc) + timedelta(days=1)
+    db.flush()
+    assert post_stripe_event(client, "evt_refunded", "charge.refunded", {"payment_intent": "pi_test_pix"}).json()["applied"]
+    assert client.get("/ai-agent/capabilities", headers=company_headers).status_code == 402
+
+
+def test_starter_cannot_access_premium_routes(client, subscribed, stripe_settings):
+    account, _ = subscribed("starter")
+    for url in ["/ai-agent/capabilities", "/fiscal/findings", "/tax/cbs/summary", "/reports/fiscal_documents", "/reports/tax"]:
+        assert client.get(url, headers=account.company_headers()).status_code == 403
+    assert client.get("/dashboard", headers=account.company_headers()).status_code == 200
+
+
+def test_card_upgrade_requires_paid_invoice_with_new_price(client, subscribed, stripe_settings, monkeypatch, db):
+    account, subscription = subscribed(
+        "starter", status="active", provider="stripe", external_subscription_id="sub_upgrade",
+        external_customer_id="cus_upgrade", trial_ends_at=None,
+    )
+    now = int(datetime.now(timezone.utc).timestamp())
+    invoice = {"id": "in_upgrade", "status": "open"}
+    line = {"pricing": {"price_details": {"price": "price_starter"}}}
+    remote = {"id": "sub_upgrade", "status": "active", "customer": "cus_upgrade",
+              "cancel_at_period_end": False, "latest_invoice": invoice,
+              "metadata": {"concilia_subscription_id": str(subscription.id)},
+              "items": {"data": [{"id": "si_upgrade", "quantity": 1, "price": {"id": "price_pro"},
+                                   "current_period_start": now, "current_period_end": now + 86400}]}}
+
+    def stripe_request(method, path, **kwargs):
+        if path == "invoices/in_upgrade/lines?limit=100":
+            return {"data": [line]}
+        assert path == "subscriptions/sub_upgrade?expand[]=latest_invoice"
+        return remote
+
+    monkeypatch.setattr(stripe, "request", stripe_request)
+    result = post_stripe_event(client, "evt_open", "customer.subscription.updated", {"id": "sub_upgrade"})
+    assert not result.json()["applied"]
+    invoice["status"] = "paid"
+    payload = {"parent": {"subscription_details": {"subscription": "sub_upgrade"}}, "id": "in_upgrade"}
+    assert not post_stripe_event(client, "evt_previous_price", "invoice.paid", payload).json()["applied"]
+    assert client.get("/ai-agent/capabilities", headers=account.company_headers()).status_code == 403
+    line["pricing"]["price_details"]["price"] = "price_pro"
+    assert post_stripe_event(client, "evt_confirmed_upgrade", "invoice.paid", payload).json()["applied"]
+    db.refresh(subscription)
+    assert db.get(Plan, subscription.plan_id).code == "professional"
+    assert client.get("/ai-agent/capabilities", headers=account.company_headers()).status_code == 200

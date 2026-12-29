@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     stripe_secret_key: SecretStr | None = None
     stripe_webhook_secret: SecretStr | None = None
     stripe_price_ids: dict[str, str] = Field(default_factory=dict)
+    stripe_pix_enabled: bool = False
     # Desliga a checagem de limites dos planos (ex.: instalacao propria).
     billing_enforce_limits: bool = True
     trial_days: int = Field(default=14, ge=0, le=90)
@@ -116,7 +117,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_settings(self):
-        if self.stripe_secret_key or self.stripe_webhook_secret or self.stripe_price_ids:
+        if self.stripe_secret_key or self.stripe_webhook_secret or self.stripe_price_ids or self.stripe_pix_enabled:
             ids = list(self.stripe_price_ids.values())
             if not (self.stripe_secret_key and self.stripe_webhook_secret and ids):
                 raise ValueError("Configure STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET e STRIPE_PRICE_IDS juntos.")

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.audit import record_event
 from app.database import get_db
 from app.models import FiscalDocument, FiscalFinding, FiscalReconciliationRun
-from app.permissions import CompanyAccess, company_member, company_viewer
+from app.permissions import CompanyAccess, Role, require_company_access
 from app.schemas import (
     FindingDecisionIn,
     FiscalDocumentOut,
@@ -22,6 +22,8 @@ from app.services.fiscal import reconciliation as fiscal_reconciliation
 
 
 router = APIRouter(prefix="/fiscal", tags=["Fiscal"])
+plan_viewer = require_company_access(Role.user, feature="conciliacao_fiscal")
+plan_member = require_company_access(Role.accountant, feature="conciliacao_fiscal")
 
 
 @router.get("/documents", response_model=list[FiscalDocumentOut])
@@ -33,7 +35,7 @@ def list_fiscal_documents(
     counterparty_document: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     query = select(FiscalDocument).where(FiscalDocument.company_id == access.company_id)
@@ -59,7 +61,7 @@ def list_fiscal_documents(
 @router.get("/documents/{fiscal_document_id}", response_model=FiscalDocumentOut)
 def read_fiscal_document(
     fiscal_document_id: uuid.UUID,
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     fiscal = db.scalar(
@@ -89,7 +91,7 @@ def _finding(db, access, finding_id) -> FiscalFinding:
 @router.post("/reconciliations", response_model=FiscalReconciliationRunOut, status_code=201)
 def run_fiscal_reconciliation(
     payload: FiscalReconciliationIn,
-    access: CompanyAccess = Depends(company_member),
+    access: CompanyAccess = Depends(plan_member),
     db: Session = Depends(get_db),
 ):
     run = fiscal_reconciliation.run(db, access.company, payload.period_start, payload.period_end, access.user.id)
@@ -106,7 +108,7 @@ def run_fiscal_reconciliation(
 @router.get("/reconciliations", response_model=list[FiscalReconciliationRunOut])
 def list_fiscal_reconciliations(
     limit: int = Query(50, ge=1, le=200),
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     return db.scalars(
@@ -125,7 +127,7 @@ def list_findings(
     period_end: date | None = None,
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    access: CompanyAccess = Depends(company_viewer),
+    access: CompanyAccess = Depends(plan_viewer),
     db: Session = Depends(get_db),
 ):
     query = select(FiscalFinding).where(FiscalFinding.company_id == access.company_id)
@@ -180,7 +182,7 @@ def _decide(db, access, finding_id, new_status, note, require_note=False):
 @router.post("/findings/{finding_id}/resolve", response_model=FiscalFindingOut)
 def resolve_finding(
     finding_id: uuid.UUID, payload: FindingDecisionIn,
-    access: CompanyAccess = Depends(company_member), db: Session = Depends(get_db),
+    access: CompanyAccess = Depends(plan_member), db: Session = Depends(get_db),
 ):
     return _decide(db, access, finding_id, "resolved", payload.note)
 
@@ -188,7 +190,7 @@ def resolve_finding(
 @router.post("/findings/{finding_id}/dismiss", response_model=FiscalFindingOut)
 def dismiss_finding(
     finding_id: uuid.UUID, payload: FindingDecisionIn,
-    access: CompanyAccess = Depends(company_member), db: Session = Depends(get_db),
+    access: CompanyAccess = Depends(plan_member), db: Session = Depends(get_db),
 ):
     return _decide(db, access, finding_id, "dismissed", payload.note, require_note=True)
 
@@ -196,6 +198,6 @@ def dismiss_finding(
 @router.post("/findings/{finding_id}/reopen", response_model=FiscalFindingOut)
 def reopen_finding(
     finding_id: uuid.UUID, payload: FindingDecisionIn,
-    access: CompanyAccess = Depends(company_member), db: Session = Depends(get_db),
+    access: CompanyAccess = Depends(plan_member), db: Session = Depends(get_db),
 ):
     return _decide(db, access, finding_id, "open", payload.note)
