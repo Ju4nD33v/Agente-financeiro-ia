@@ -82,7 +82,8 @@ jobs:
       - name: pip-audit
         run: |
           pip install pip-audit
-          pip-audit -r requirements.txt --progress-spinner off
+          # CVE-2026-137940 has no published fix version yet.
+          pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
 
   docker:
     name: Build da imagem
