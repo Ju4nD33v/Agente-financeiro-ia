@@ -117,7 +117,7 @@ def _new(key, title, company, start, end) -> Report:
                   period_start=start, period_end=end)
 
 
-def _bank_reconciliation_metrics(db, company_id, start, end):
+def bank_reconciliation_metrics(db, company_id, start, end):
     """Classifica cada lançamento do extrato uma única vez, pela sua data."""
     bank = _transactions(db, company_id, start, end).subquery()
     confirmed = bank.c.id.in_(transaction_ids_by_status(company_id, CONFIRMED_STATUSES))
@@ -147,7 +147,7 @@ def _bank_reconciliation_metrics(db, company_id, start, end):
 
 def dashboard(db: Session, company, start: date, end: date, *, include_fiscal=True, include_tax=True) -> dict:
     company_id = company.id
-    metrics = _bank_reconciliation_metrics(db, company_id, start, end)
+    metrics = bank_reconciliation_metrics(db, company_id, start, end)
 
     # Fila operacional da empresa (pares/agrupamentos, de todos os períodos).
     # Não faz parte do denominador da taxa de conciliação do extrato.
@@ -235,7 +235,7 @@ def dashboard(db: Session, company, start: date, end: date, *, include_fiscal=Tr
 def reconciliation_report(db, company, start, end) -> Report:
     report = _new("reconciliation", "Relatório de conciliação bancária", company, start, end)
     confirmed = transaction_ids_by_status(company.id, CONFIRMED_STATUSES)
-    metrics = _bank_reconciliation_metrics(db, company.id, start, end)
+    metrics = bank_reconciliation_metrics(db, company.id, start, end)
     rows = db.execute(
         select(ReconciliationMatch.status, func.count(ReconciliationMatch.id))
         .join(Reconciliation, Reconciliation.id == ReconciliationMatch.reconciliation_id)

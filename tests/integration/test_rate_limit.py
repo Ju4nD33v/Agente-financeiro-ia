@@ -4,6 +4,7 @@ import pytest
 
 from app.config import get_settings
 from app.rate_limit import limiter
+from tests.integration.helpers import legal_acceptance
 from tests.integration.helpers import PASSWORD
 
 
@@ -38,6 +39,7 @@ def test_login_is_blocked_after_limit(client, factory, limits_on):
 def test_register_is_blocked_after_limit(client, limits_on):
     def register():
         return client.post("/auth/register", json={
+            **legal_acceptance(),
             "full_name": "Teste Limite",
             "email": f"limite-{uuid.uuid4().hex[:8]}@example.com",
             "password": PASSWORD,

@@ -141,3 +141,22 @@ def test_invalid_period(client, factory):
     response = client.post("/fiscal/reconciliations", headers=account.company_headers(),
                            json={"period_start": "2026-11-30", "period_end": "2026-11-01"})
     assert response.status_code == 422
+
+
+def test_fiscal_read_run_and_resolve(client, scenario, factory):
+    account, _ = scenario
+    headers = account.company_headers()
+    result = run(client, account)
+    history = client.get("/fiscal/reconciliations", headers=headers)
+    assert history.status_code == 200 and history.json()[0]["id"] == result["id"]
+    fiscal = client.get("/fiscal/documents", headers=headers).json()[0]
+    path = "/fiscal/documents/" + fiscal["id"]
+    detail = client.get(path, headers=headers)
+    assert detail.status_code == 200 and detail.json()["id"] == fiscal["id"]
+    other = factory.account()
+    assert client.get(path, headers=other.company_headers()).status_code == 404
+    finding = findings(client, account)[0]
+    path = f"/fiscal/findings/{finding['id']}/resolve"
+    resolved = client.post(path, headers=headers, json={"note": "Conferência manual"})
+    assert resolved.status_code == 200 and resolved.json()["status"] == "resolved"
+    assert client.post(path, headers=other.company_headers(), json={}).status_code == 404

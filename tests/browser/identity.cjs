@@ -47,6 +47,15 @@ async function audit() {
         await page.locator("[name=company_legal_name]").fill("Empresa Fictícia");
         await page.locator("[name=company_cnpj]").fill(cnpj());
       }
+      const terms = page.getByRole("checkbox", {name:/Li e aceito os Termos/});
+      await terms.waitFor();
+      assert.equal(await terms.isChecked(), false);
+      await page.getByRole("button", {name:"Ler Termos de Uso e Aviso de Privacidade"}).click();
+      await page.getByRole("dialog", {name:"Termos de Uso e Aviso de Privacidade"}).waitFor();
+      assert.match(await page.locator(".legal-body").innerText(), /Registro eletrônico de aceite/);
+      await page.keyboard.press("Escape");
+      await page.locator(".legal-modal").waitFor({state:"hidden"});
+      await terms.check();
       await screenshot(page,"unified-cadastro-"+role);
       await page.getByRole("button",{name:"Criar conta e iniciar teste grátis"}).click();
       if(role==="accounting_office"){

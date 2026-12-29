@@ -35,6 +35,7 @@ async function audit() {
     assert.equal(await page.getByLabel("CNPJ").getAttribute("required"), "");
     await page.getByLabel("Tipo", {exact:true}).selectOption("accounting_office");
     await fill({full_name:"Teste Interface", email:randomUUID()+"@example.com", password:"Teste9!"+randomUUID(), tenant_name:"Escritório Exemplo"});
+    await page.getByRole("checkbox", {name:/Li e aceito os Termos/}).check();
     await button("Criar conta e iniciar teste grátis").click();
     await page.getByText("Cadastre uma empresa", {exact:true}).click();
     await button("Nova Empresa").click();

@@ -215,3 +215,9 @@ def test_dashboard_ai_suggestions_are_pending_until_approved(client, factory, su
         "bank_transactions": 2, "reconciled": 1, "pending": 1, "divergent_transactions": 0,
         "reconciliation_rate": "50.00", "pending_review": 1, "divergent": 0,
     }
+
+
+def test_list_reports_catalog(client, factory):
+    account = factory.account()
+    response = client.get("/reports", headers=account.company_headers())
+    assert response.status_code == 200 and len(response.json()) >= 7

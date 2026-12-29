@@ -53,6 +53,9 @@ def test_unhandled_error_returns_generic_500_with_request_id(client, caplog):
     body = response.json()
     assert body["request_id"] == response.headers["x-request-id"]
     assert "detalhe interno" not in response.text
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
 
     [record] = [r for r in caplog.records if r.name == "app.errors"]
     assert record.exc_info is not None

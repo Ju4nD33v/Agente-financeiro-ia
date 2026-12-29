@@ -236,3 +236,15 @@ def test_deactivate_wipes_credentials(client, factory, db):
     assert response.json()["status"] == "inactive" and response.json()["credentials"] == {}
     sync = client.post(f"/integrations/{integration['id']}/sync", headers=account.company_headers())
     assert sync.status_code == 409
+
+
+def test_update_integration_preserves_secrets_and_restricts_access(client, factory):
+    account = factory.account()
+    created = create(client, account, credentials={"client_id": "teste", "client_secret": "secret-example"})
+    assert created.status_code == 201
+    path = "/integrations/" + created.json()["id"]
+    response = client.patch(path, headers=account.company_headers(), json={"name": "Receita sandbox"})
+    assert response.status_code == 200 and response.json()["name"] == "Receita sandbox"
+    assert response.json()["credentials"] == created.json()["credentials"]
+    viewer = factory.member(account.tenant, role="accountant")
+    assert client.patch(path, headers=viewer.company_headers(account.company), json={"name": "X"}).status_code == 403

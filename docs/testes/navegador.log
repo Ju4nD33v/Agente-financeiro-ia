@@ -1,0 +1,40 @@
+✓ Cadastro B2B: checkbox desmarcado, validação nativa, diálogo, Esc, foco, download e aceite
+✓ Documentos: upload PDF, conferência pré-preenchida, descartar, reprocessar, confirmar e baixar
+✓ Conciliação: divergência/provável, abas, aprovar, rejeitar e histórico
+✓ Financeiro: sugestão de baixa, confirmação, estorno e filtros
+✓ Fiscal: executar, resolver e descartar pendências
+✓ Integrações e CBS: conectar sandbox, testar, sincronizar, atualizar e gerar guia simulada
+✓ Assistente: seis sugestões, mensagem livre e nova conversa
+✓ Relatórios: exportação PDF e Excel de todos os tipos disponíveis
+✓ Usuários: convite, aceite legal do convidado, leitura restrita, mudança de perfil e remoção
+✓ Plano local: troca, cancelamento, retomada e atualização
+✓ Segurança: encerrar sessão, alterar senha, sair e recuperação
+Auditoria funcional ampliada concluída: 11 cenários.
+audit exit=0
+Fluxo de cadastro, conciliação e 30 verificações de layout concluídos.
+ux exit=0
+✓ direct_company: identidade, cadastro, dashboard, mobile, portal sandbox e retorno
+✓ accounting_office: identidade, cadastro, dashboard, mobile, portal sandbox e retorno
+Identidade validada nos dois perfis, 4 larguras e navegação com movimento reduzido.
+identity exit=0
+✓ Dashboard real: 50% com divergência atual; 100% após aprovações, divergência histórica fora do gráfico; 4 larguras sem overflow.
+dashboard-metrics exit=0
+✓ 200: PIX, cartão crédito/débito, boleto; valores líquidos inteiros
+✓ 206: MDR de 2,50% para 2,75%, diferença de 213 centavos; match de 75%
+✓ Alteração de um centavo computada, sem forçar 200 escolhido
+✓ MDR divergente e diferença de valor residual coexistem
+✓ Data divergente
+✓ Crédito ausente, excedente e duplicado
+✓ 422: formatos OFX/CNAB inválidos e campos inválidos
+✓ 401: token de demonstração inválido em todos os endpoints
+✓ GET divergências por MDR e por valor; batch desconhecido
+✓ Webhook de divergência e liquidação; entrega inativa
+✓ GET auditoria: previsto R$ 4.243,37 e realizado R$ 4.241,24
+✓ Lote customizado mantém dados e IDs para consultas seguintes
+✓ Snippets reativos e sem body para GET; sintaxe Node e cURL
+✓ cURL preserva apóstrofos e URL completa em um mesmo argumento
+✓ Transporte real: GET query, POST JSON e Bearer efêmero com fetch simulado
+✓ Transporte sandbox executa sem rede
+
+16 testes passaram.
+developers-engine exit=0

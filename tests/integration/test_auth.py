@@ -3,6 +3,7 @@ import uuid
 from sqlalchemy import select
 
 from app.models import Company, Membership, User
+from tests.integration.helpers import legal_acceptance
 from tests.integration.helpers import (
     PASSWORD,
     auth_headers,
@@ -13,6 +14,7 @@ from tests.integration.helpers import (
 
 def registration(**overrides):
     data = {
+        **legal_acceptance(),
         "full_name": "Maria Contadora",
         "email": f"maria-{uuid.uuid4().hex[:8]}@example.com",
         "password": PASSWORD,

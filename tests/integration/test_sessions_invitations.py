@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.models import Membership, Subscription
 from app.services import mailer
+from tests.integration.helpers import legal_acceptance
 from tests.integration.helpers import PASSWORD
 
 
@@ -29,6 +30,7 @@ def bearer(tokens):
 
 def test_register_starts_trial(client, db):
     response = client.post("/auth/register", json={
+        **legal_acceptance(),
         "full_name": "Fulano", "email": "novo-trial@example.com", "password": "SenhaForte123",
         "tenant_name": "Escritório", "tenant_type": "accounting_office",
     })
@@ -125,7 +127,7 @@ def test_invitation_for_new_user(client, factory, outbox):
     incomplete = client.post("/auth/invitations/accept", json={"token": token})
     assert incomplete.status_code == 422
     accepted = client.post("/auth/invitations/accept",
-                           json={"token": token, "full_name": "Convidado", "password": "SenhaConvite1"})
+                           json={**legal_acceptance(), "token": token, "full_name": "Convidado", "password": "SenhaConvite1"})
     assert accepted.status_code == 200
 
     me = client.get("/auth/me", headers=bearer(accepted.json())).json()
@@ -139,7 +141,7 @@ def test_invitation_for_new_user(client, factory, outbox):
         "kind": "payable", "description": "x", "amount": "1.00", "due_date": "2026-12-01"}).status_code == 403
 
     again = client.post("/auth/invitations/accept",
-                        json={"token": token, "full_name": "Convidado", "password": "SenhaConvite1"})
+                        json={**legal_acceptance(), "token": token, "full_name": "Convidado", "password": "SenhaConvite1"})
     assert again.status_code == 400
 
 
@@ -153,7 +155,7 @@ def test_invitation_for_existing_user_requires_login(client, factory, outbox):
     assert client.post("/auth/invitations/accept", json={"token": token}).status_code == 401
     wrong_user = client.post("/auth/invitations/accept", json={"token": token}, headers=owner.headers)
     assert wrong_user.status_code == 403
-    accepted = client.post("/auth/invitations/accept", json={"token": token}, headers=other.headers)
+    accepted = client.post("/auth/invitations/accept", json={**legal_acceptance(), "token": token}, headers=other.headers)
     assert accepted.status_code == 200
 
 

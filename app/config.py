@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     password_reset_expire_minutes: int = Field(default=30, ge=5, le=1440)
     invitation_expire_days: int = Field(default=7, ge=1, le=30)
 
+    # ---- documentos legais: nunca habilitar publicação sem revisão jurídica
+    legal_terms_approved: bool = False
+    legal_provider_name: str = ""
+    legal_provider_cnpj: str = ""
+    legal_provider_address: str = ""
+    legal_support_email: str = ""
+    legal_privacy_email: str = ""
+
     # ---- inteligencia artificial
     ai_reconciliation_enabled: bool = False
     openai_api_key: SecretStr | None = None
@@ -117,6 +125,21 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_settings(self):
+        if self.legal_terms_approved:
+            from pydantic import TypeAdapter, EmailStr
+            import re
+            from app.schemas import validate_cnpj
+
+            identity = (self.legal_provider_name, self.legal_provider_cnpj, self.legal_provider_address,
+                        self.legal_support_email, self.legal_privacy_email)
+            if any(not value.strip() for value in identity):
+                raise ValueError("LEGAL_TERMS_APPROVED exige identificação completa do fornecedor e contatos.")
+            cnpj = re.sub(r"[./\-\s]", "", self.legal_provider_cnpj).upper()
+            if len(set(cnpj)) == 1 or not validate_cnpj(cnpj):
+                raise ValueError("LEGAL_PROVIDER_CNPJ inválido.")
+            TypeAdapter(EmailStr).validate_python(self.legal_support_email)
+            TypeAdapter(EmailStr).validate_python(self.legal_privacy_email)
+
         if self.stripe_secret_key or self.stripe_webhook_secret or self.stripe_price_ids or self.stripe_pix_enabled:
             ids = list(self.stripe_price_ids.values())
             if not (self.stripe_secret_key and self.stripe_webhook_secret and ids):

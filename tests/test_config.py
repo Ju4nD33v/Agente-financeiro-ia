@@ -77,3 +77,16 @@ def test_every_ai_feature_requires_key_and_model():
     for flag in ("ai_document_extraction_enabled", "ai_agent_enabled"):
         with pytest.raises(ValidationError, match="OPENAI_API_KEY"):
             make(**{flag: True})
+
+
+def test_legal_publication_requires_real_provider_identity():
+    with pytest.raises(ValidationError, match="identificação completa"):
+        make(legal_terms_approved=True)
+    with pytest.raises(ValidationError, match="CNPJ"):
+        make(legal_terms_approved=True, legal_provider_name="Fornecedor",
+             legal_provider_cnpj="00000000000000", legal_provider_address="Endereço",
+             legal_support_email="suporte@example.com", legal_privacy_email="privacidade@example.com")
+    assert make(legal_terms_approved=True, legal_provider_name="Fornecedor Teste",
+                legal_provider_cnpj="98765042000118", legal_provider_address="Endereço de teste",
+                legal_support_email="suporte@example.com",
+                legal_privacy_email="privacidade@example.com").legal_terms_approved

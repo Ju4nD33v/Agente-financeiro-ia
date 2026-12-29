@@ -196,7 +196,7 @@ Preencha o `.env` antes de aplicar as migrations. Defina `$env:APP_DB_PASSWORD` 
 
 ### Primeiro uso
 
-1. Crie a conta escolhendo **Escritório de contabilidade** ou **Empresa**. O teste grátis começa na hora.
+1. Crie a conta escolhendo **Escritório de contabilidade** ou **Empresa**. Leia os Termos de Uso e o Aviso de Privacidade, salve uma cópia se desejar e marque a caixa de aceite. O teste grátis começa após a criação da conta (em produção, o documento precisa ter sido publicado).
 2. **Empresa:** informe a razão social e o CNPJ no cadastro; o painel dessa empresa fica disponível após o login. **Escritório:** use **Carteira de clientes** para cadastrar e selecionar as empresas atendidas.
 3. Em **Documentos**, envie o extrato bancário e o relatório da contabilidade.
 4. Em **Conciliação**, clique em **Executar Conciliação** e revise as abas Pendentes e Divergências.
@@ -289,12 +289,21 @@ As rotas e os campos do conector da Receita seguem o modelo de serviços da Apur
 
 ---
 
+## Termos de uso e privacidade
+
+O cadastro e o aceite de convites exigem manifestação afirmativa quanto aos Termos de Uso B2B e ciência do Aviso de Privacidade. É possível ler o documento em um diálogo e salvar uma cópia; a API exige a versão atual e registra o aceite em auditoria.
+
+**Importante:** a minuta é destinada a desenvolvimento/teste. Novos cadastros e aceites de convite em produção ficam bloqueados até a revisão jurídica e a configuração de `LEGAL_PROVIDER_*`, `LEGAL_SUPPORT_EMAIL`, `LEGAL_PRIVACY_EMAIL` e `LEGAL_TERMS_APPROVED=true`. Não habilite antes de completar o [checklist de publicação](docs/termos-e-privacidade.md). Logins existentes continuam funcionando.
+
 ## API
+
+Para cadastro e convites via API, consulte primeiro `GET /legal/terms`, apresente o conteúdo ao usuário e envie `accept_terms: true` e `terms_version` somente após o aceite afirmativo. A versão deve coincidir com a disponibilizada no momento do aceite.
 
 Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empresa exigem também `X-Company-Id`. A documentação dos contratos reais, com esquemas e exemplos, fica em `/docs` quando habilitada. Os endpoints abaixo pertencem ao backend de produção; não confundir com o sandbox didático.
 
 | Grupo | Rotas principais |
 |---|---|
+| Termos públicos | `GET /legal/terms` — versão, conteúdo e disponibilidade de cadastro |
 | Autenticação | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/me`, `/auth/sessions`, `/auth/change-password`, `/auth/password-reset/*`, `/auth/invitations/accept` |
 | Organização | `/companies`, `/tenants/{id}/members`, `/tenants/{id}/invitations`, `/bank-accounts`, `/tenants/{id}/audit-logs` |
 | Documentos | `/documents/upload`, `/documents/{id}/process`, `/documents/{id}/extraction`, `/documents/{id}/confirm`, `/documents/{id}/download` |
@@ -354,6 +363,14 @@ python -m pytest tests/integration
 - Cada teste roda numa transação desfeita ao final; os arquivos vão para um diretório temporário.
 - Nenhum teste chama a OpenAI ou APIs externas: as integrações usam `httpx.MockTransport`.
 
+### Matriz de operações HTTP e histórico
+
+```bash
+python -m pytest -p tests.http_audit --http-audit-output /tmp/http-audit.json
+```
+
+O inventário é derivado do OpenAPI e os testes registram método, rota parametrizada, status HTTP e identificadores dos casos, sem conteúdo de requisições ou identificadores reais. Confira o [histórico da auditoria](docs/testes/README.md). O portal de desenvolvedores é um simulador e não equivale às rotas reais da API.
+
 ### Testes da interface e do portal
 
 Em um servidor **descartável local**, na porta 8011, com PostgreSQL próprio, migrations aplicadas e dados fictícios, execute com Node.js 18+:
@@ -363,9 +380,10 @@ node tests/browser/developers-engine.cjs
 node tests/browser/identity.cjs
 node tests/browser/dashboard-metrics.cjs
 node tests/browser/ux.cjs
+node tests/browser/audit.cjs
 ```
 
-Os testes de navegador exigem Playwright e Chrome/Chromium. O motor sandbox possui 16 testes, a identidade visual cobre os dois perfis e as larguras de 320/375/768/1440 px, o teste do dashboard verifica as contagens reais antes e depois das aprovações, divergências históricas e responsividade, e o roteiro de regressão percorre os fluxos de documentos, conciliação e financeiro com 30 verificações de layout. Veja [auditoria de UX](docs/auditoria-ux.md) e [identidade visual](docs/identidade-visual.md) para configuração detalhada. Não use uma base de produção.
+Os testes de navegador exigem Playwright e Chrome/Chromium. O roteiro ampliado cobre 11 fluxos de cadastro, documentos, conciliação, financeiro, fiscal, integrações, assistente, relatórios, equipe, planos e segurança; o motor sandbox possui 16 testes, a identidade visual cobre os dois perfis e as larguras de 320/375/768/1440 px, o teste do dashboard verifica as contagens reais antes e depois das aprovações, divergências históricas e responsividade, e o roteiro de regressão percorre os fluxos de documentos, conciliação e financeiro com 30 verificações de layout. Veja [auditoria de UX](docs/auditoria-ux.md) e [identidade visual](docs/identidade-visual.md) para configuração detalhada. Não use uma base de produção.
 
 A [CI](.github/workflows/ci.yml) aplica as migrations num banco vazio, cria o usuário restrito, verifica com `alembic check` que modelos e migrations estão sincronizados, roda a suíte com RLS, audita as dependências com `pip-audit` e faz o build da imagem, conferindo que ela não roda como root.
 

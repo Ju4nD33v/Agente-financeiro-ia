@@ -11,6 +11,7 @@ from pydantic import (
     BaseModel,
     EmailStr,
     Field,
+    StrictBool,
     field_validator,
     model_validator
 )
@@ -82,6 +83,10 @@ class TenantRegistrationIn(BaseModel):
         "accounting_office",
         "direct_company"
     ]
+
+    # Aceite explícito e versão exata retornada por GET /legal/terms.
+    accept_terms: StrictBool
+    terms_version: str = Field(min_length=1, max_length=100)
 
     company_legal_name: str | None = None
 
@@ -1078,6 +1083,8 @@ class InvitationOut(BaseModel):
 
 class InvitationAcceptIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
+    accept_terms: StrictBool | None = None
+    terms_version: str | None = Field(default=None, min_length=1, max_length=100)
     # Obrigatorios quando o e-mail ainda nao tem conta.
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     password: str | None = Field(default=None, min_length=8, max_length=128)

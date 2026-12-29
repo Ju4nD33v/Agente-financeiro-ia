@@ -176,3 +176,28 @@ def test_edit_entry_validates_required_fields_and_allows_clearing_optional(clien
     assert cancelled.status_code == 200
     assert cancelled.json()["open_balance"] == "0.00"
     assert cancelled.json()["amount"] == "321.99"
+
+
+def test_counterparty_update_and_reject_suggested_settlement(client, factory):
+    account = factory.account()
+    headers = account.company_headers()
+    supplier = make_cnpj()
+    party = client.post("/financial/counterparties", headers=headers,
+                        json={"name": "ACME", "document": supplier, "kind": "supplier"}).json()
+    path = "/financial/counterparties/" + party["id"]
+    updated = client.patch(path, headers=headers, json={"name": "ACME LTDA"})
+    assert updated.status_code == 200 and updated.json()["name"] == "ACME LTDA"
+    other = factory.account()
+    assert client.patch(path, headers=other.company_headers(), json={"name": "X"}).status_code == 422
+    assert client.patch(path, headers=other.company_headers(), json={"name": "Outra empresa"}).status_code == 404
+    entry = create_entry(client, account, counterparty_id=party["id"])[0]
+    upload_and_process(client, account, [("2026-11-12", f"PIX ACME {supplier}", "-2500.00")])
+    suggested = client.post("/financial/settlements/suggest", headers=headers).json()
+    assert len(suggested) == 1
+    found = client.get("/financial/settlements", headers=headers, params={"entry_id": entry["id"], "status": "suggested"})
+    assert found.status_code == 200 and found.json()[0]["id"] == suggested[0]["id"]
+    path = f"/financial/settlements/{suggested[0]['id']}/reject"
+    rejected = client.post(path, headers=headers)
+    assert rejected.status_code == 200 and rejected.json()["status"] == "rejected"
+    assert client.get("/financial/entries/" + entry["id"], headers=headers).json()["status"] == "open"
+    assert client.get("/financial/settlements", headers=other.company_headers()).json() == []

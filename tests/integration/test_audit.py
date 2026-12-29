@@ -5,6 +5,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.models import AuditLog, ReconciliationMatch
+from tests.integration.helpers import legal_acceptance
 from tests.integration.helpers import PASSWORD, upload, csv_bytes, upload_and_process
 
 
@@ -24,6 +25,7 @@ def test_register_is_audited(client, db):
     body = client.post(
         "/auth/register",
         json={
+            **legal_acceptance(),
             "full_name": "Novo Usuario",
             "email": email,
             "password": PASSWORD,
