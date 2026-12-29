@@ -395,7 +395,7 @@ async function render() {
 
   const key = PAGES[name] ? name : "painel";
   const page = PAGES[key];
-  document.title = `${page[0]} · ConciliAI`;
+  document.title = `${page[0]} · Concilia IA`;
   const content = h("div", { class: "content" }, h("p", { class: "muted" }, "Carregando…"));
   root.replaceChildren(h("div", { class: "layout" }, sidebar(key), h("div", { class: "main" }, topbar(), content)));
   loadChrome();
@@ -431,6 +431,12 @@ async function reloadMe() {
   chooseContext();
 }
 
+function brand(compact = false) {
+  return h("div", { class: compact ? "brand compact" : "brand" },
+    h("img", { src: "/app/concilia.webp", alt: compact ? "Concilia IA" : "", width: 48, height: 48 }),
+    compact ? null : h("span", {}, "Concilia ", h("strong", {}, "IA")));
+}
+
 function sidebar(active) {
   const planName = h("strong", {}, state.plan ? state.plan.name : "Seu plano");
   const planInfo = h("div", { class: "small" }, state.plan ? state.plan.info : "Veja limites e uso");
@@ -438,7 +444,7 @@ function sidebar(active) {
     if (e.key === "Escape") closeNavigation();
   }, onclick: (e) => { if (e.target.closest("a")) closeNavigation(); } },
     h("button", { class: "menu-toggle", onclick: closeNavigation }, "Fechar menu"),
-    h("div", { class: "brand" }, h("span", { class: "logo" }, icon("check", 18)), "ConciliAI"),
+    brand(),
     h("div", { class: "nav" }, Object.entries(PAGES).map(([key, [label, ico]]) =>
       h("a", { href: "#/" + key, class: key === active ? "active" : "" }, icon(ico), label))),
     h("div", { class: "plan-card", id: "plan-card" }, planName, planInfo,
@@ -486,7 +492,7 @@ function topbar() {
       menuButton.setAttribute("aria-expanded", "true");
       nav.querySelector("button").focus();
     } }, icon("menu"));
-  return h("header", { class: "topbar" }, menuButton, searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
+  return h("header", { class: "topbar" }, brand(true), menuButton, searchForm, h("div", { class: "spacer" }), tenantSelect, companySelect, bell,
     h("div", { class: "user" }, h("div", { class: "avatar" }, initials(state.me.full_name)),
       h("div", { class: "user-info" }, h("div", { class: "name" }, state.me.full_name),
         h("div", { class: "role" }, membership ? ROLE_LABEL[membership.role] || membership.role : ""))),
@@ -553,7 +559,7 @@ window.addEventListener("DOMContentLoaded", render);
 function authCard(title, subtitle, form, links) {
   return h("div", { class: "auth" },
     h("div", { class: "auth-brand" },
-      h("div", { class: "brand" }, h("span", { class: "logo" }, icon("check", 18)), "ConciliAI"),
+      brand(),
       h("div", {}, h("h1", {}, "Conciliação financeira e fiscal com inteligência artificial"),
         h("p", {}, "Extratos, contabilidade, notas fiscais e CBS em um só lugar, com conferência automática e trilha de auditoria."),
         h("ul", {}, ["Conciliação bancária automática com revisão assistida", "Cruzamento de notas fiscais, financeiro e tributos",
@@ -1357,7 +1363,7 @@ async function pageAgent() {
     history.forEach((m) => chat.append(bubble(m.role, m.content)));
   }
   if (!chat.children.length) chat.append(bubble("assistant",
-    "Olá! Sou o assistente da ConciliAI. Pergunte sobre conciliação, contas a pagar e receber, pendências fiscais ou CBS. Respondo apenas com os dados desta empresa."));
+    "Olá! Sou o assistente da Concilia IA. Pergunte sobre conciliação, contas a pagar e receber, pendências fiscais ou CBS. Respondo apenas com os dados desta empresa."));
   const input = h("input", { name: "question", required: true, autocomplete: "off", placeholder: "Pergunte algo sobre a empresa…" });
 
   async function ask(question) {
