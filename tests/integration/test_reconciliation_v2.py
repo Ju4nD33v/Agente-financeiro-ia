@@ -47,10 +47,19 @@ def test_one_payment_for_two_invoices_manual_match(client, factory):
     open_items = client.get("/reconciliations/open-items", headers=account.company_headers()).json()
     assert open_items == []
 
+    period = {"period_start": "2026-11-01", "period_end": "2026-11-30"}
+    rec = client.get("/dashboard", headers=account.company_headers(), params=period).json()["reconciliation"]
+    assert rec["bank_transactions"] == rec["reconciled"] == 1
+    assert rec["pending"] == rec["divergent_transactions"] == 0
+    assert rec["reconciliation_rate"] == "100.00"
+
     # Desfazer e refazer não pode deixar um resultado vazio na lista ou no resumo.
     path = f"/reconciliations/{body['id']}"
     headers = account.company_headers()
     assert client.post(f"{path}/matches/{response.json()['id']}/undo", headers=headers, json={}).status_code == 200
+    rec = client.get("/dashboard", headers=headers, params=period).json()["reconciliation"]
+    assert rec["reconciled"] == 0 and rec["pending"] == 1
+    assert rec["reconciliation_rate"] == "0.00"
     again = client.post(path + "/manual-match", headers=headers, json={
         "bank_transaction_ids": bank_ids, "accounting_transaction_ids": accounting_ids,
     })

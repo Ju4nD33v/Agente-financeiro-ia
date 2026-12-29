@@ -30,6 +30,7 @@ from app.services.ai_reconciliation import (
     request_ai_suggestions,
 )
 
+from app.services.reconciliation_states import CONFIRMED_STATUSES, REVIEW_STATUSES
 from app.services.reconciliation_rules import (
     MAX_DATE_DIFFERENCE_DAYS,
     classify_transaction_pair,
@@ -43,14 +44,7 @@ logger = logging.getLogger(__name__)
 
 # Matches que "prendem" as transacoes: elas nao entram em novas execucoes
 # (P2). Rejeitadas, sem par e ambiguas voltam a ser tentadas.
-LOCKED_STATUSES = (
-    MatchStatus.exact,
-    MatchStatus.probable,
-    MatchStatus.divergent,
-    MatchStatus.suggested,
-    MatchStatus.approved,
-    MatchStatus.manual,
-)
+LOCKED_STATUSES = CONFIRMED_STATUSES + REVIEW_STATUSES
 
 
 @dataclass

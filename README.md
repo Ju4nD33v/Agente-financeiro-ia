@@ -76,7 +76,7 @@ A interface é servida pela própria API em `/app/`. Empresas, escritórios e de
 
 <img src="docs/imagens/celular.webp" alt="Dashboard empresarial em um celular" width="300">
 
-As capturas foram feitas em ambiente local com dados fictícios. Todas as telas operacionais compartilham o design system; o menu lateral abre no celular e a interface respeita a preferência de movimento reduzido. A taxa mensal de conciliação e a fila de revisão possuem recortes diferentes na API atual e não devem ser interpretadas como o mesmo indicador.
+As capturas foram feitas em ambiente local com dados fictícios. Todas as telas operacionais compartilham o design system; o menu lateral abre no celular e a interface respeita a preferência de movimento reduzido. Os indicadores mensais usam exclusivamente transações do extrato no período selecionado. Só conciliações exatas, aprovadas ou manuais contam como confirmadas. Divergências ainda não confirmadas são um subconjunto das pendências; o gráfico separa as duas categorias sem duplicar transações. A fila de revisão e os alertas fiscais ficam separados, pois abrangem todos os períodos.
 
 ---
 
@@ -307,6 +307,8 @@ Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empr
 | Painel e relatórios | `/dashboard`, `/reports`, `/reports/{tipo}?format=json\|pdf\|xlsx` |
 | Assinatura | `/billing/plans`, `/billing/tenants/{id}/subscription` (consulta, troca, cancelamento, retomada e cartão), `/billing/stripe/webhook`, `/billing/webhook` |
 
+Em `GET /dashboard`, `reconciliation.bank_transactions`, `reconciled`, `pending` e `divergent_transactions` contam **transações bancárias distintas** pela data do lançamento no intervalo solicitado. `pending = bank_transactions - reconciled`; `divergent_transactions` está contido em `pending`. A taxa é calculada sobre o total do extrato e retorna `null` quando não há transações. Os campos `pending_review` e `divergent` continuam representando **itens de revisão** (pares ou agrupamentos) de todos os períodos da empresa, e não entram no gráfico mensal.
+
 ### Portal de desenvolvedores (sandbox)
 
 Acesse `/app/developers/` pelo menu **API Playground** ou diretamente. O playground funciona no navegador, sem enviar requisições financeiras. Ele trabalha com dados fictícios de PIX, cartão e boleto em centavos inteiros, sinaliza divergências de MDR, valor e data, e oferece cenários 200/206/401/422, JSON, visão visual, simulação de webhook, auditoria de saldo e snippets reativos em quatro linguagens. Use Ctrl/Cmd + K para buscar endpoints e eventos.
@@ -359,10 +361,11 @@ Em um servidor **descartável local**, na porta 8011, com PostgreSQL próprio, m
 ```bash
 node tests/browser/developers-engine.cjs
 node tests/browser/identity.cjs
+node tests/browser/dashboard-metrics.cjs
 node tests/browser/ux.cjs
 ```
 
-Os testes de navegador exigem Playwright e Chrome/Chromium. O motor sandbox possui 16 testes, a identidade visual cobre os dois perfis e as larguras de 320/375/768/1440 px, e o roteiro de regressão percorre os fluxos de documentos, conciliação e financeiro com 30 verificações de layout. Veja [auditoria de UX](docs/auditoria-ux.md) e [identidade visual](docs/identidade-visual.md) para configuração detalhada. Não use uma base de produção.
+Os testes de navegador exigem Playwright e Chrome/Chromium. O motor sandbox possui 16 testes, a identidade visual cobre os dois perfis e as larguras de 320/375/768/1440 px, o teste do dashboard verifica as contagens reais antes e depois das aprovações, divergências históricas e responsividade, e o roteiro de regressão percorre os fluxos de documentos, conciliação e financeiro com 30 verificações de layout. Veja [auditoria de UX](docs/auditoria-ux.md) e [identidade visual](docs/identidade-visual.md) para configuração detalhada. Não use uma base de produção.
 
 A [CI](.github/workflows/ci.yml) aplica as migrations num banco vazio, cria o usuário restrito, verifica com `alembic check` que modelos e migrations estão sincronizados, roda a suíte com RLS, audita as dependências com `pip-audit` e faz o build da imagem, conferindo que ela não roda como root.
 

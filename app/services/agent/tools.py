@@ -20,17 +20,17 @@ from app.models import (
     MatchStatus,
     Reconciliation,
     ReconciliationMatch,
-    ReconciliationMatchItem,
     ReconciliationStatus,
     TaxRecord,
     Transaction,
 )
 from app.services.financial import service as financial
-from app.services.reconciliation_engine import LOCKED_STATUSES
+from app.services.reconciliation_states import (
+    CONFIRMED_STATUSES, REVIEW_STATUSES, transaction_ids_by_status,
+)
 
 
 MAX_ROWS = 20
-REVIEW_STATUSES = (MatchStatus.divergent, MatchStatus.probable, MatchStatus.suggested)
 
 
 def _money(value) -> str:
@@ -55,22 +55,13 @@ def _parse_month(value: str | None) -> date:
 
 
 def unreconciled_transactions(db: Session, company, source: str | None = None, **_) -> dict:
-    locked = (
-        select(ReconciliationMatchItem.transaction_id)
-        .join(ReconciliationMatch, ReconciliationMatch.id == ReconciliationMatchItem.match_id)
-        .join(Reconciliation, Reconciliation.id == ReconciliationMatchItem.reconciliation_id)
-        .where(
-            Reconciliation.company_id == company.id,
-            Reconciliation.status == ReconciliationStatus.completed,
-            ReconciliationMatch.status.in_(LOCKED_STATUSES),
-        )
-    )
+    confirmed = transaction_ids_by_status(company.id, CONFIRMED_STATUSES)
     sources = [DocumentSource(source)] if source in ("bank", "accounting") else [DocumentSource.bank, DocumentSource.accounting]
     base = (
         select(Transaction, Document.source)
         .join(Document, Document.id == Transaction.document_id)
         .where(Document.company_id == company.id, Document.source.in_(sources),
-               Transaction.id.not_in(locked))
+               Transaction.id.not_in(confirmed))
     )
     total = db.scalar(select(func.count()).select_from(base.subquery()))
     amount = db.scalar(select(func.coalesce(func.sum(func.abs(base.subquery().c.amount)), 0)))
