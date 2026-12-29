@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models import BillingEvent, Plan, Subscription
 from app.routes.billing import sign
+from app.services import stripe_billing as stripe
 from app.services.billing import start_trial
 from tests.integration.helpers import csv_bytes, upload
 
@@ -128,3 +129,77 @@ def test_webhook_payment_flow_is_idempotent(client, subscribed, webhook_secret, 
     db.refresh(subscription)
     assert subscription.status == "past_due"
     assert len(db.scalars(select(BillingEvent).where(BillingEvent.subscription_id == subscription.id)).all()) == 2
+
+
+@pytest.fixture
+def stripe_settings(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "stripe_secret_key", SecretStr("sk_test_fake"))
+    monkeypatch.setattr(settings, "stripe_webhook_secret", SecretStr(SECRET))
+    monkeypatch.setattr(settings, "stripe_price_ids", {"starter": "price_starter", "professional": "price_pro"})
+
+
+def test_stripe_checkout_and_subscription_lifecycle(client, subscribed, stripe_settings, monkeypatch, db):
+    account, subscription = subscribed()
+    base = f"/billing/tenants/{account.tenant.id}/subscription"
+    checkout_url = "https://checkout.stripe.com/c/pay/cs_test_1"
+    session = {"id": "cs_test_1", "status": "open", "url": checkout_url}
+    price = {"active": True, "currency": "brl", "unit_amount": 39900,
+             "recurring": {"interval": "month", "interval_count": 1, "usage_type": "licensed"}}
+    start = int(datetime.now(timezone.utc).timestamp())
+    remote = {"id": "sub_1", "status": "active", "customer": "cus_1", "cancel_at_period_end": False,
+              "metadata": {"concilia_subscription_id": str(subscription.id)},
+              "items": {"data": [{"id": "si_1", "quantity": 1, "price": {"id": "price_pro"},
+                                   "current_period_start": start, "current_period_end": start + 86400}]}}
+    calls = []
+
+    def stripe_request(method, path, *, data=None, idempotency_key=None):
+        calls.append((method, path))
+        if path.startswith("prices/"):
+            return price
+        if path == "checkout/sessions":
+            assert data["mode"] == "subscription" and data["line_items[0][price]"] == "price_pro"
+            assert data["client_reference_id"] == str(subscription.id) and idempotency_key
+            return session
+        if path.startswith("checkout/sessions/"):
+            return session
+        if path == "subscriptions/sub_1":
+            remote["cancel_at_period_end"] = data["cancel_at_period_end"] == "true"
+            return remote
+        if path == "subscriptions/sub_1?expand[]=latest_invoice":
+            return remote
+        raise AssertionError((method, path))
+
+    def send(event_id, event_type, obj, *, secret=SECRET):
+        body = json.dumps({"id": event_id, "type": event_type, "data": {"object": obj}}).encode()
+        return client.post("/billing/stripe/webhook", content=body, headers={"Stripe-Signature": sign(secret, body)})
+
+    monkeypatch.setattr(stripe, "request", stripe_request)
+    for _ in range(2):
+        response = client.post(f"{base}/change-plan", headers=account.headers, json={"plan_code": "professional"})
+        assert response.status_code == 200 and response.json()["redirect_url"] == checkout_url
+    assert calls.count(("POST", "checkout/sessions")) == 1
+    db.refresh(subscription)
+    assert subscription.status == "trialing" and db.get(Plan, subscription.plan_id).code == "starter"
+
+    payload = {"id": "cs_test_1", "mode": "subscription", "payment_status": "paid",
+               "client_reference_id": str(subscription.id), "subscription": "sub_1"}
+    assert send("evt_checkout", "checkout.session.completed", payload, secret="invalid").status_code == 400
+    assert send("evt_unpaid", "checkout.session.completed", {**payload, "payment_status": "unpaid"}).json()["applied"] is False
+    assert send("evt_checkout", "checkout.session.completed", payload).json()["applied"] is True
+    assert send("evt_checkout", "checkout.session.completed", payload).json()["duplicate"] is True
+    db.refresh(subscription)
+    assert subscription.status == "active" and subscription.stripe_checkout is None
+    assert db.get(Plan, subscription.plan_id).code == "professional"
+    assert client.post(f"{base}/cancel", headers=account.headers).json()["subscription"]["cancel_at_period_end"]
+    assert not client.post(f"{base}/resume", headers=account.headers).json()["subscription"]["cancel_at_period_end"]
+
+    remote["status"] = "past_due"
+    assert send("evt_late", "customer.subscription.updated", {"id": "sub_1"}).json()["applied"]
+    db.refresh(subscription)
+    assert subscription.status == "past_due"
+    remote["status"] = "canceled"
+    assert send("evt_closed", "customer.subscription.deleted", {"id": "sub_1"}).json()["applied"]
+    assert send("evt_delayed", "customer.subscription.updated", {"id": "sub_1", "status": "active"}).json()["applied"]
+    db.refresh(subscription)
+    assert subscription.status == "cancelled"

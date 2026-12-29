@@ -267,7 +267,17 @@ Todas as rotas de dados exigem `Authorization: Bearer <token>`. As rotas de empr
 | Integrações | `/integrations/providers`, `/integrations`, `/integrations/{id}/test`, `/integrations/{id}/sync`, `/integrations/{id}/logs` |
 | Assistente | `/ai-agent/ask`, `/ai-agent/capabilities`, `/ai-agent/conversations` |
 | Painel e relatórios | `/dashboard`, `/reports`, `/reports/{tipo}?format=json\|pdf\|xlsx` |
-| Assinatura | `/billing/plans`, `/billing/tenants/{id}/subscription` (consulta, troca, cancelamento e retomada), `/billing/webhook` |
+| Assinatura | `/billing/plans`, `/billing/tenants/{id}/subscription` (consulta, troca, cancelamento, retomada e cartão), `/billing/stripe/webhook`, `/billing/webhook` |
+
+### Assinaturas com Stripe
+
+1. No ambiente de teste da Stripe, cadastre preços recorrentes mensais em BRL. Use R$ 149 para `starter`, R$ 399 para `professional` e R$ 999 para `office`. O Enterprise é contratado sob consulta.
+2. Configure o Portal do cliente para atualização do cartão e da assinatura. Adicione os três preços às opções de troca e configure a política de rateio. O Concilia IA envia o cliente ao fluxo de confirmação do plano escolhido, após verificar os limites da organização.
+3. Cadastre `POST /billing/stripe/webhook` no Workbench para receber `checkout.session.completed`, `customer.subscription.updated` e `customer.subscription.deleted` da conta. Em um teste local, use o encaminhamento da Stripe CLI.
+4. Defina `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRICE_IDS` no ambiente do servidor. Use apenas valores do mesmo ambiente Stripe e configure `APP_BASE_URL` com a origem pública do aplicativo. Aplique `alembic upgrade head`.
+5. Em Configurações → Plano, teste com um proprietário da organização. Confirme o Checkout com cartão de teste, verifique o plano após a entrega do webhook, troque de plano e teste cancelamento e retomada. Depois da validação, repita a configuração no ambiente de produção com os preços, as chaves e o webhook próprios desse ambiente.
+
+Referências: [Webhooks de assinaturas](https://docs.stripe.com/billing/subscriptions/webhooks) e [fluxos do Portal do cliente](https://docs.stripe.com/customer-management/portal-deep-links).
 
 ---
 

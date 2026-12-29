@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     # ---- assinaturas
     # Segredo HMAC dos webhooks do gateway de pagamento.
     billing_webhook_secret: SecretStr | None = None
+    stripe_secret_key: SecretStr | None = None
+    stripe_webhook_secret: SecretStr | None = None
+    stripe_price_ids: dict[str, str] = Field(default_factory=dict)
     # Desliga a checagem de limites dos planos (ex.: instalacao propria).
     billing_enforce_limits: bool = True
     trial_days: int = Field(default=14, ge=0, le=90)
@@ -113,6 +116,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_settings(self):
+        if self.stripe_secret_key or self.stripe_webhook_secret or self.stripe_price_ids:
+            ids = list(self.stripe_price_ids.values())
+            if not (self.stripe_secret_key and self.stripe_webhook_secret and ids):
+                raise ValueError("Configure STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET e STRIPE_PRICE_IDS juntos.")
+            if len(set(ids)) != len(ids) or any(not value.startswith("price_") for value in ids):
+                raise ValueError("STRIPE_PRICE_IDS exige identificadores price_ distintos.")
 
         for flag in ("ai_reconciliation_enabled", "ai_document_extraction_enabled", "ai_agent_enabled"):
             if getattr(self, flag) and not (self.openai_api_key and self.openai_model):
